@@ -31,6 +31,10 @@ Leírások:
 
 Egy ESP32-S3-Zero lap, egy 5 pólusú, 180°-os DIN dugó és két ellenállás. A bekötés és az összeszerelés a [HARDVER.md](HARDVER.md)-ben van.
 
+![Kapcsolási rajz: TVC, magnó DIN aljzat, ESP32-S3-Zero](kepek/kapcsolasi-rajz.png)
+
+![A magnó DIN csatlakozó lábkiosztása: az aljzatba nézve és a dugó tüskéi felől](kepek/din-labkiosztas.png)
+
 ## A firmware feltöltése
 
 A modult húzd ki a TVC-ből, és dugd a PC-be USB-C kábellel. Utána két út van: a kész bin fájl feltöltése, vagy a fordítás PlatformIO-val.
