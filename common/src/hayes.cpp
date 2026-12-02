@@ -123,12 +123,7 @@ std::uint8_t Hayes::exchange(const std::uint8_t* in, std::size_t size, std::uint
             break;
         }
     }
-    if (!tx_.empty()) {
-        if (net_) {
-            net_->tcp_send(reinterpret_cast<const std::uint8_t*>(tx_.data()), tx_.size());
-        }
-        tx_.clear();
-    }
+    send_waiting();
     check_dial(now_us);
 
     auto drain = [&] {
@@ -147,6 +142,7 @@ std::uint8_t Hayes::exchange(const std::uint8_t* in, std::size_t size, std::uint
             const bool fetching = mode_ == Mode::Fetching;
             mode_ = Mode::Command;
             connection_ = false;
+            tx_.clear();
             plus_ = 0;
             say(!fetching ? kNoCarrier : state == status::kEnd ? kResultOk : kError);
             drain();
@@ -215,6 +211,27 @@ void Hayes::flush_plus() {
     plus_ = 0;
 }
 
+void Hayes::send_waiting() {
+    // In pieces of a frame at most: a send queue takes all of a piece or nothing
+    while (!tx_.empty()) {
+        const std::size_t n = std::min(tx_.size(), kMaxData);
+        const std::uint8_t state = net_ ? net_->tcp_send(reinterpret_cast<const std::uint8_t*>(tx_.data()), n) : status::kNone;
+        if (state == status::kBusy) {
+            break;
+        }
+        if (state != status::kOk) {
+            tx_.clear();
+            return;
+        }
+        tx_.erase(0, n);
+    }
+    if (tx_.size() > kMaxWaiting) {
+        net_->close();
+        drop();
+        say(kNoCarrier);
+    }
+}
+
 void Hayes::run_line(std::string_view line, std::uint64_t now_us) {
     while (!line.empty() && line.front() == ' ') {
         line.remove_prefix(1);
@@ -259,6 +276,7 @@ bool Hayes::run_command(std::string_view line, std::size_t& at, int& result, std
             net_->close();
         }
         connection_ = false;
+        tx_.clear();
         echo_ = true;
         verbose_ = true;
         quiet_ = false;
@@ -269,6 +287,7 @@ bool Hayes::run_command(std::string_view line, std::size_t& at, int& result, std
             net_->close();
         }
         connection_ = false;
+        tx_.clear();
         return true;
     case 'O': {
         number(line, at);
@@ -316,6 +335,7 @@ bool Hayes::run_command(std::string_view line, std::size_t& at, int& result, std
             return false;
         }
         connection_ = false;
+        tx_.clear();
         if (!net_ || is_error(net_->tcp_open(host, port))) {
             result = kNoCarrier;
             return true;
@@ -343,6 +363,7 @@ bool Hayes::run_command(std::string_view line, std::size_t& at, int& result, std
                 return false;
             }
             connection_ = false;
+            tx_.clear();
             if (is_error(net_->http_get(url))) {
                 return false;
             }

@@ -24,6 +24,7 @@ public:
     static constexpr std::uint64_t kGuardUs = 1000000;   // S12 = 50
     static constexpr std::uint64_t kDialUs = 30000000;   // S7 = 30
     static constexpr std::size_t kMaxLine = 80;
+    static constexpr std::size_t kMaxWaiting = 4096;     // bytes the connection has not taken; more hang up
 
     explicit Hayes(Network* net) : net_(net) {}
 
@@ -49,6 +50,7 @@ private:
     bool run_command(std::string_view line, std::size_t& at, int& result, std::uint64_t now_us);
     void check_dial(std::uint64_t now_us);
     void flush_plus();
+    void send_waiting();
     void say(Result result);
     void text(std::string_view line);
     void put(std::string_view bytes);
@@ -61,7 +63,7 @@ private:
     std::string line_;
     std::string last_line_;
     std::deque<std::uint8_t> pending_;  // echo and results, sent before network data
-    std::string tx_;                     // this exchange's bytes for the connection
+    std::string tx_;                     // bytes for the connection that its send queue has not taken yet
     std::uint64_t dial_start_us_ = 0;
     std::uint64_t last_data_us_ = 0;     // the last byte sent to the connection
     unsigned plus_ = 0;                  // '+' held back as a possible escape

@@ -206,7 +206,9 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 - `NO CARRIER` jön, ha:
   - a kapcsolat nem jön létre (30 s után is);
   - a túloldal bont;
-  - egy billentyű megszakítja a tárcsázást.
+  - egy billentyű megszakítja a tárcsázást;
+  - több mint 4096 elküldetlen byte gyűlt össze.
+- Online módban a begépelt byte nem vész el, ha a TVCnet küldési sora tele van: vár, és sorrendben megy ki a következő `TERM`-ekkel.
 - A Telnet vezérlő byte-okat (FFh ...) a TVCnet nem dolgozza fel, azokat a TVC program kapja.
 - A `+++` előtti és utáni csendet a TVCnet a TVC-ből jövő adaton méri; az üres `TERM` lekérdezések nem számítanak bele.
 

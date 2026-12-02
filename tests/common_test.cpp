@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Host tests of the shared code: frames, line code, modem commands and the Hayes modem with a fake network.
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -49,6 +50,7 @@ struct FakeNet final : Network {
     std::string host;
     std::uint16_t port = 0;
     std::string sent;
+    std::size_t room = SIZE_MAX;  // bytes the send queue still takes
     bool wifi_connected() const override { return true; }
     std::array<std::uint8_t, 4> ip() const override { return {192, 168, 0, 9}; }
     bool wifi_join(std::string_view, std::string_view) override { return true; }
@@ -60,6 +62,7 @@ struct FakeNet final : Network {
         peer_closed = false;
         error = 0;
         sent.clear();
+        room = SIZE_MAX;
     }
     std::uint8_t http_get(std::string_view u) override {
         start(Kind::Http);
@@ -76,6 +79,10 @@ struct FakeNet final : Network {
         if (kind != Kind::Tcp) {
             return status::kNone;
         }
+        if (size > room) {
+            return status::kBusy;
+        }
+        room -= size;
         sent.append(reinterpret_cast<const char*>(data), size);
         return status::kOk;
     }
@@ -314,6 +321,48 @@ void test_hayes_online() {
     CHECK(term(hayes, t += 100000, "x") == "\r\nNO CARRIER\r\n" && net.kind == FakeNet::Kind::None);
 }
 
+void test_hayes_full_queue() {
+    FakeNet net;
+    Hayes hayes(&net);
+    std::uint8_t st = 0;
+    term(hayes, 0, "ATE0\r");
+    std::uint64_t t = kSecond;
+    term(hayes, t, "ATD\"h:23\"\r");
+    net.done = true;
+    CHECK(term(hayes, t += 100000, "") == "\r\nCONNECT\r\n");
+    // Bytes a full queue refuses wait and go out in order
+    net.room = 3;
+    CHECK(term(hayes, t += 100000, "hello", &st).empty() && st == status::kData && net.sent.empty());
+    net.room = 0;
+    CHECK(term(hayes, t += 100000, "!").empty() && net.sent.empty());
+    net.room = SIZE_MAX;
+    CHECK(term(hayes, t += 100000, "").empty() && net.sent == "hello!");
+    // They go out in pieces of at most 255 bytes
+    net.sent.clear();
+    net.room = 0;
+    term(hayes, t += 100000, std::string(200, 'a'));
+    term(hayes, t += 100000, std::string(100, 'b'));
+    net.room = 255;
+    term(hayes, t += 100000, "");
+    CHECK(net.sent == std::string(200, 'a') + std::string(55, 'b'));
+    net.room = SIZE_MAX;
+    term(hayes, t += 100000, "");
+    CHECK(net.sent == std::string(200, 'a') + std::string(100, 'b'));
+    // More than 4096 waiting bytes hang up
+    net.sent.clear();
+    net.room = 0;
+    for (int i = 0; i < 16; ++i) {
+        CHECK(term(hayes, t += 100000, std::string(255, 'x'), &st).empty() && st == status::kData);
+    }
+    CHECK(term(hayes, t += 100000, std::string(255, 'x'), &st) == "\r\nNO CARRIER\r\n" && st == status::kOk);
+    CHECK(net.kind == FakeNet::Kind::None);
+    // Nothing is left over for the next connection
+    term(hayes, t += kSecond, "ATD\"h:23\"\r");
+    net.done = true;
+    CHECK(term(hayes, t += 100000, "") == "\r\nCONNECT\r\n" && net.sent.empty());
+    CHECK(term(hayes, t += 100000, "ok").empty() && net.sent == "ok");
+}
+
 void test_hayes_fetch() {
     FakeNet net;
     Hayes hayes(&net);
@@ -371,6 +420,7 @@ int main() {
     test_host_port();
     test_hayes_commands();
     test_hayes_online();
+    test_hayes_full_queue();
     test_hayes_fetch();
     test_modem_tcp();
     if (failures) {
