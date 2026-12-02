@@ -1,6 +1,6 @@
 # TVC oldali programok
 
-Z80 programok a TVC-re, [sjasmplus](https://github.com/z00m128/sjasmplus)-szal fordíthatók. A TVCnet a CH12 aljzatban van (05h b7), 2400 baud, T = 250 µs; a protokoll: [PROTOKOLL.md](../PROTOKOLL.md).
+Z80 programok a TVC-re, [sjasmplus](https://github.com/z00m128/sjasmplus)-szal fordíthatók. A TVCnet a bal oldali magnó aljzatban van, a TVC hátulját nézve (CH12, 05h b7), 2400 baud, T = 250 µs; a protokoll: [PROTOKOLL.md](../PROTOKOLL.md).
 
 | Fájl | Tartalom |
 |---|---|

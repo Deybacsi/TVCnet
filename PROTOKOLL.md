@@ -1,8 +1,10 @@
 # TVCnet: protokoll
 
-Ez a leírás TVC programíróknak szól: azt mutatja be, hogyan beszélget a TVC a TVCnet-tel. A bekötés a [HARDVER.md](HARDVER.md)-ben van.
+Ez a leírás azt mutatja be, hogyan beszélget a TVC a TVCnet-tel. A bekötés a [HARDVER.md](HARDVER.md)-ben van.
 
-**Ha csak használni akarod**, nem kell minden részletet ismerned. A `tvc/tvcnet.inc` `tn_cmd` rutinja elintézi a vonalat, a keretet és az ismétlést, neked csak a parancsot és az adatot kell megadnod. A BASIC példák is ezt használják ([tvc/README.md](tvc/README.md)).
+**Ha csak használni akarod**, nem kell minden részletet ismerned. A `tvc/tvcnet.inc` `tn_cmd` rutinja elintézi a vonalat, a keretet és az ismétlést, neked csak a parancsot és az adatot kell megadnod.
+
+A BASIC példák is ezt használják, lásd [tvc/README.md](tvc/README.md).
 
 ## Áttekintés
 
@@ -27,7 +29,7 @@ A TVC szoftverből billenti a motorbitet, mint egy UART adó:
 |---|---|
 | sebesség | 2400 baud: egy bit 417 µs, 3,125 MHz-en 1302 órajel |
 | formátum | 8N1: start bit, 8 adatbit (LSB először), stop bit |
-| bit | `OUT (05h)` b7 (CH12 aljzat) vagy b6 (CH13 aljzat) |
+| bit | `OUT (05h)` b7 (bal oldali aljzat, hátulról nézve; CH12) vagy b6 (jobb oldali aljzat; CH13) |
 
 - **A logika fordított:** ha a bitbe 1-et írsz, a vonal 0 V lesz (bekapcsol a motor tranzisztora). Ezért:
   - nyugalomban és a stop bitnél 0-t írj (a RESET utáni állapot is ez);
@@ -191,7 +193,7 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 | `ATI`, `ATI0` | protokoll verzió és WiFi állapot |
 | `ATI2` | IP cím |
 | `ATI4` | a protokoll verzió száma |
-| `ATW"SSID,jelszó"` | WiFi, mint a `WIFI` parancs |
+| `ATW"SSID,jelszó"` | WiFi, mint a `WIFI` parancs; a hálózat nevében nem lehet vessző, mert az első vessző választja el a jelszótól |
 | `ATD"host:port"` (`ATDT`, `ATDP` is, idézőjel nélkül is) | TCP kapcsolat; `CONNECT` után online mód, a byte-ok változtatás nélkül mennek át |
 | `+++` | 1 s csend, `+++`, 1 s csend: vissza parancsmódba (`OK`), a kapcsolat megmarad |
 | `ATO` | vissza online módba (`CONNECT`), vagy `NO CARRIER`, ha nincs kapcsolat |
@@ -229,4 +231,8 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 
 ## TVC programok
 
-A `tvc/` mappában sjasmplus-szal fordítható TVC oldali példák és tesztek vannak, a `tvcnet.inc` rutinjaival (`tn_cmd`: egy kérés és a válasza, ismétléssel): `ping`, `get`, `tcp`, `hayes`. Leírás: [tvc/README.md](tvc/README.md). TVC BASIC példák (`PING`, `WIFI`, `GET`, `TERM`, CAS fájlként is): [tvc/basic/README.md](tvc/basic/README.md).
+A `tvc/` mappában sjasmplus-szal fordítható TVC oldali példák és tesztek vannak, a `tvcnet.inc` rutinjaival (`tn_cmd`: egy kérés és a válasza, ismétléssel): `ping`, `get`, `tcp`, `hayes`.
+
+Leírás: [tvc/README.md](tvc/README.md)
+
+TVC BASIC példák (`PING`, `WIFI`, `GET`, `TERM`, CAS fájlként is): [tvc/basic/README.md](tvc/basic/README.md).

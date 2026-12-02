@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
-; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in CH12 (05h b7), 2400 baud, T = 250 us.
+; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in the left tape socket seen from the back (CH12, 05h b7), 2400 baud, T = 250 us.
 ; Interrupts must be off while tn_cmd runs (the timing is counted in loops at 3.125 MHz).
 ;   tn_cmd: A = command code, HL = data, B = its length (0-255)
 ;           out: A = status, CY = no good reply after 8 tries; the reply in tn_reply (LEN, CTRL, data, CHK)

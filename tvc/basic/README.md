@@ -1,6 +1,6 @@
 # TVC BASIC példák
 
-Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a CH12 aljzatban van (05h b7), 2400 baud, T = 250 µs.
+Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali magnó aljzatban van, a TVC hátulját nézve (CH12, 05h b7), 2400 baud, T = 250 µs.
 
 | Program | Mit csinál |
 |---|---|
@@ -10,7 +10,7 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a CH12 aljzatban
 | `TERM` | egyszerű terminál a `TERM` paranccsal: Hayes AT parancsok (`ATI`, `ATDhost:port`, `+++`, `ATH`, `AT&Gurl`), lásd [PROTOKOLL.md](../../PROTOKOLL.md) |
 
 - A `.CAS` fájlok betölthetők (`LOAD "PING"`, utána `RUN`); a `.bas` fájlok ugyanezek szövegként, begépeléshez.
-- 1.2-es és 2.x-es ROM-mal is mennek; freeTVC-ben (2.2, a `PING` 1.2-vel is) kipróbálva, valódi TVCnet-tel még nem.
+- 1.2-es és 2.x-es ROM-mal is mennek; freeTVC-ben (2.2, a `PING` 1.2-vel is) kipróbálva. Valódi TVC-n a TVCnet-tel a `PING`, a `WIFI`, a `GET` (HTTP) és a `TERM` is működik.
 
 ## Hogyan működik
 
@@ -23,7 +23,7 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a CH12 aljzatban
   - `GOSUB 9000`: betölti a gépi kódot, és küld egy `PING`-et.
 - A TVC BASIC sajátosságai, amikre figyelni kell: a 18 karakternél hosszabb stringet dimenzionálni kell (`DIM U$*254`); az összefűzés jele a `&`; részstring: `A$(2:4)`; karakterkód: `ORD`; a `FOR I=1 TO 0` egyszer lefut.
 - A `TERM` lassú gépelést bír: az `INKEY$` csak egy leütést tárol, és hosszú kiírás közben a leütések elvesznek. Kilépés: CTRL+ESC; a nyitott kapcsolatot előbb `+++` és `ATH` bontja.
-- Vesszőt tartalmazó WiFi jelszóval a `WIFI` programot nem próbáltam ki.
+- A WiFi hálózat nevében nem lehet vessző: a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól. A jelszóban lehet vessző, de ezt a `WIFI` programmal nem próbáltam ki.
 
 ## Újragenerálás
 
