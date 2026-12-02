@@ -6,8 +6,7 @@ Az alapvető cél vele az volt, hogy a legkevesebb elektronikai tudással is elk
 
 ![TVCnet](kepek/tvcnet.png)
 
-Youtube videó egy kis BBS-ezésről a [term.bas](tvc/basic/term.bas) segítségével BASIC-ből:
-https://www.youtube.com/watch?v=79AWBII_jSw
+Youtube videó egy kis BBS-ezésről a [term.bas](tvc/basic/term.bas) segítségével BASIC-ből: https://youtu.be/qOE5enYchuo
 
 ## Mire jó?
 
