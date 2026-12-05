@@ -6,7 +6,7 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali mag
 |---|---|
 | `PING` | `PING`, `ECHO`, `STATUS`: kiírja a protokoll verzióját, a visszakapott szöveget, a WiFi állapotát és az IP címet |
 | `WIFI` | bekéri a WiFi nevét és jelszavát, elküldi a TVCnet-nek (`WIFI`), és megvárja a csatlakozást |
-| `GET` | bekér egy URL-t (üresen: `http://example.com/`), letölti (`GET`, `NEXT`), és kiírja |
+| `GET` | bekér egy URL-t vagy könyvjelző nevet (üresen: `http://example.com/`), letölti (`GET`, `NEXT`), és kiírja |
 | `TERM` | egyszerű terminál a `TERM` paranccsal: Hayes AT parancsok (`ATI`, `ATDhost:port`, `+++`, `ATH`, `AT&Gurl`), lásd [PROTOKOLL.md](../../PROTOKOLL.md) |
 | `BENCH` | sebességmérés, az eredményt a képernyőre írja (lásd lent) |
 
@@ -22,10 +22,11 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali mag
   - `GOSUB 8000`: kérés. `C` = a parancs kódja, `D$` = az adat; vissza: `Z` = az állapot (0 = `OK`, -1 = nincs válasz). A válasz a `W` címen van: `PEEK(W)` a hossza, az adat `W+2`-től.
   - `GOSUB 8100`: kiírja a válasz adatát (CR és LF új sort ad).
   - `GOSUB 8200`: kiírja `N`-et szóközök nélkül.
+  - `GOSUB 8300`: kiírja, hogyan lehet a WiFi-t telefonról beállítani (a TVCnet `TVCnet` nevű hálózata, `10.0.0.1`). A `PING`, a `GET` és a `TERM` WiFi nélkül, a `WIFI` sikertelen csatlakozás után hívja.
   - `GOSUB 9000`: betölti a gépi kódot, és küld egy `PING`-et. `Y` a `tn_speed` címe; `PEEK(Y+1)` egy kérés után 8 mínusz az ismétlések száma.
 - A TVC BASIC sajátosságai, amikre figyelni kell: a 18 karakternél hosszabb stringet dimenzionálni kell (`DIM U$*254`); az összefűzés jele a `&`; részstring: `A$(2:4)`; karakterkód: `ORD`; a `FOR I=1 TO 0` egyszer lefut.
 - A `TERM` lassú gépelést bír: az `INKEY$` csak egy leütést tárol, és hosszú kiírás közben a leütések elvesznek. Kilépés: CTRL+ESC; a nyitott kapcsolatot előbb `+++` és `ATH` bontja.
-- A WiFi hálózat nevében nem lehet vessző: a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól. A jelszóban lehet vessző, de ezt a `WIFI` programmal nem próbáltam ki.
+- A WiFi hálózat nevében nem lehet vessző: a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól. A jelszóban lehet vessző, de ezt a `WIFI` programmal nem próbáltam ki. Telefonról, a TVCnet weboldalán ilyen korlát nincs.
 
 ## BENCH: sebességmérés
 
@@ -79,4 +80,4 @@ Egy géppel, 2.2-es ROM-mal:
 python3 make_bas.py <sjasmplus>
 ```
 
-A `src/*.bas` a programok saját sorai; a `make_bas.py` hozzáteszi a közös alprogramokat és a gépi kódot DATA sorokként, az eredmény a `*.bas`. A `BENCH` gépi kódja a `bench.asm`, a többié a `helper.asm`. A `.CAS` fájlok freeTVC-ben készültek: a listát begépelve, `SAVE`-vel egy `--cas-dir` mappába. Gépeléskor az első sor elé kell egy üres RETURN, és lassú gépelés (`--type-timing 3:3:60`), különben sorok vesznek el.
+A `src/*.bas` a programok saját sorai; a `make_bas.py` hozzáteszi a közös alprogramokat és a gépi kódot DATA sorokként, az eredmény a `*.bas`. A `BENCH` gépi kódja a `bench.asm`, a többié a `helper.asm`. A `.CAS` fájlok freeTVC-ben készültek: a listát begépelve, `SAVE`-vel egy `--cas-dir` mappába. Gépeléskor az első sor elé kell két üres RETURN, a gépelés a 400. képkocka után kezdődjön, és lassú legyen (`--type-timing 4:4:100`), különben sorok vesznek el (legtöbbször az első, a `LOMEM`, és akkor a program a gépi kódra kerül).

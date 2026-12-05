@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // TVCnet, the TVC tape-port WiFi module (PROTOKOLL.md): the motor line is a UART into GPIO1, the replies go out on GPIO2.
 // An edge interrupt on GPIO1 finds each request's speed and switches the UART to it (speed.hpp).
-// Status and log: http://tvcnet.local (web_ui.hpp).
+// Status, log and settings: http://tvcnet.local, or http://10.0.0.1 on the TVCnet setup network (web_ui.hpp).
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_cpu.h>
@@ -9,25 +9,35 @@
 #include <hal/uart_ll.h>
 #include <soc/gpio_reg.h>
 
+#include <atomic>
 #include <cstdio>
 #include <string>
 
+#include "bookmarks.hpp"
 #include "esp_network.hpp"
 #include "rmt_line.hpp"
+#include "status_led.hpp"
 #include "tvcnet/modem.hpp"
 #include "web_ui.hpp"
+#include "wifi_manager.hpp"
 
 namespace {
 
 constexpr int kMotorPin = 1;    // DIN 5, 4.7k pull-up to 3V3
 constexpr int kTapeInPin = 2;   // DIN 3 through 1k
+constexpr int kBootPin = 0;     // the BOOT button, low when pressed
 constexpr std::uint32_t kUartSclkHz = 40000000;  // XTAL: the Arduino core's UART clock on the S3
 
 RmtLine line(kTapeInPin);
-EspNetwork network;
 RingLog ring_log;
+WifiManager wifi(ring_log);
+Bookmarks bookmarks;
+EspNetwork network(wifi, bookmarks);
 tvcnet::Modem modem(line, &network, {}, &ring_log);
-WebUi web(ring_log, modem, line);
+std::atomic<std::uint64_t> last_request_us{0};
+std::atomic<std::uint64_t> last_activity_us{0};  // a request or a reply on the tape port
+StatusLed led(wifi, modem, network, last_activity_us);
+WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, last_request_us});
 
 bool motor_level() { return (REG_READ(GPIO_IN_REG) >> kMotorPin) & 1; }
 
@@ -166,6 +176,8 @@ void follow_requests() {
     portEXIT_CRITICAL(&speed_mux);
     if (start_us != seen_us) {
         seen_us = start_us;
+        last_request_us = start_us;
+        last_activity_us = start_us;
         modem.on_request_start(start_us);
     }
 }
@@ -214,6 +226,21 @@ void capture_motor() {
     speed_paused = false;
 }
 
+// Holding BOOT for 3 s starts the setup network
+void watch_boot_button() {
+    static std::uint32_t pressed_at = 0;
+    static bool fired = false;
+    if (digitalRead(kBootPin) == HIGH) {
+        pressed_at = 0;
+        fired = false;
+    } else if (!pressed_at) {
+        pressed_at = millis() | 1;
+    } else if (!fired && millis() - pressed_at >= 3000) {
+        fired = true;
+        wifi.hold_ap();
+    }
+}
+
 }  // namespace
 
 void setup() {
@@ -235,6 +262,10 @@ void setup() {
             ring_log.line("WiFi: disconnected");
         }
     });
+    pinMode(kBootPin, INPUT_PULLUP);
+    bookmarks.load();
+    wifi.begin();
+    led.begin();
     network.begin();
     web.begin();
     ring_log.line("TVCnet ready");
@@ -253,6 +284,10 @@ void loop() {
     log_burst();
     modem.poll(esp_timer_get_time());
     log_reply();
+    if (line.sending()) {
+        last_activity_us = esp_timer_get_time();
+    }
+    watch_boot_button();
     if (modem.capturing() && !line.sending()) {
         capture_motor();
     }

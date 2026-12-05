@@ -134,10 +134,10 @@ A TVC teendője:
 | 02h | `ECHO` | bármi | `OK` + ugyanaz (teszteléshez) |
 | 03h | `STATUS` | - | `OK` + 10 byte (lásd lent) |
 | 04h | `WIFI` | `SSID,jelszó` | `OK` / hiba |
-| 10h | `GET` | URL (`http://` vagy `https://`) | `OK` (elindítva) / hiba |
+| 10h | `GET` | URL (`http://` vagy `https://`), vagy egy könyvjelző neve | `OK` (elindítva) / hiba |
 | 11h | `NEXT` | - vagy 1 byte: legfeljebb ennyi adatot kér | `BUSY` / `DATA` / `END` / `NONE` / hiba |
 | 12h | `CLOSE` | - | `OK` |
-| 20h | `OPEN` | `host:port` | `OK` (elindítva) / hiba |
+| 20h | `OPEN` | `host:port`, vagy egy könyvjelző neve | `OK` (elindítva) / hiba |
 | 21h | `SEND` | adat | `OK` / `NONE` / `BUSY` / hiba |
 | 30h | `TERM` | a begépelt byte-ok (lehet üres) | `OK` / `BUSY` / `DATA` + a kiírandó byte-ok |
 | 70h-74h | `CALIB`, `WAVE`, `RUNS`, `REPORT`, `SKEW` | mérés, lásd [Mérés](#mérés) | |
@@ -146,11 +146,14 @@ A szöveges paraméterek (URL, `host:port`, `SSID,jelszó`) sima ASCII byte-ok, 
 
 Egyszerre egy feladat fut: egy új `GET`, `OPEN` vagy Hayes tárcsázás (`ATD`) az előzőt lezárja.
 
+A könyvjelzőket a TVCnet weboldalán lehet felvenni ([FIRMWARE.md](FIRMWARE.md#weboldal)). Egy `://` nélküli `GET` paramétert, és egy `:port` nélküli `OPEN` vagy `ATD` paramétert a TVCnet könyvjelző névként keres (kis- és nagybetű mindegy). Ha nincs ilyen, vagy más fajta (`GET` könyvjelző `OPEN`-hez), a válasz 41h (hibás paraméter).
+
 ### WiFi beállítása: `WIFI`, `STATUS`
 
 - A `WIFI` paraméterében az első vessző választja el a hálózat nevét a jelszótól. A névben tehát nem lehet vessző, a jelszóban lehet.
-- A TVCnet elmenti az adatokat, és bekapcsoláskor magától csatlakozik. Elég egyszer megadni.
+- A TVCnet csak sikeres csatlakozás után menti el a hálózatot, és bekapcsoláskor magától csatlakozik. Legfeljebb 3 hálózatot jegyez meg.
 - A csatlakozás eltart egy ideig. A `STATUS` megmondja, sikerült-e.
+- WiFi nélkül a TVCnet saját beállító hálózatot is indít (`TVCnet`, `http://10.0.0.1`), ahol telefonról is beállítható. A TVC program ezt kiírhatja, ha a `STATUS` szerint nincs WiFi, vagy egy kérésre 42h (nincs WiFi) jön.
 
 A `STATUS` válaszának 10 byte-ja:
 
@@ -217,7 +220,7 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 | `ATI2` | IP cím |
 | `ATI4` | a protokoll verzió száma |
 | `ATW"SSID,jelszó"` | WiFi, mint a `WIFI` parancs; a hálózat nevében nem lehet vessző, mert az első vessző választja el a jelszótól |
-| `ATD"host:port"` (`ATDT`, `ATDP` is, idézőjel nélkül is) | TCP kapcsolat; `CONNECT` után online mód, a byte-ok változtatás nélkül mennek át |
+| `ATD"host:port"` (`ATDT`, `ATDP` is, idézőjel nélkül is) | TCP kapcsolat; `CONNECT` után online mód, a byte-ok változtatás nélkül mennek át. Port nélkül könyvjelző név: `ATDbbs` |
 | `+++` | 1 s csend, `+++`, 1 s csend: vissza parancsmódba (`OK`), a kapcsolat megmarad |
 | `ATO` | vissza online módba (`CONNECT`), vagy `NO CARRIER`, ha nincs kapcsolat |
 | `ATH` | bontás |

@@ -25,7 +25,7 @@ esptool --chip esp32s3 write-flash 0x0 tvcnet-esp32s3zero-v0.1.0.bin
 Tudnivalók:
 
 - Ha a lap nem kapcsolódik, tartsd nyomva a BOOT gombot, miközben bedugod az USB-t, és próbáld újra.
-- A kép a mentett WiFi-beállítást is törli, feltöltés után a `WIFI` programot újra le kell futtatni.
+- A kép a mentett WiFi-beállítást is törli. Feltöltés után a TVCnet beállító módban indul: telefonról (lásd [Weboldal](#weboldal)) vagy a `WIFI` programmal kell újra megadni a hálózatot.
 - A fájl ellenőrzőösszege (SHA-256) a kiadás leírásában van.
 
 ## Fordítás PlatformIO-val
@@ -43,30 +43,86 @@ Tudnivalók:
 
 - Az első fordítás letölti a platformot és az eszközöket, ez kb. 1-1,5 GB.
 - Ha a feltöltés nem indul, tartsd nyomva a lapon a BOOT gombot, miközben bedugod az USB-t, és próbáld újra.
-- A PlatformIO csak a firmware-t írja újra, a mentett WiFi-beállítás megmarad.
+- A PlatformIO csak a bootloadert, a partíciós táblát és a firmware-t írja újra, a mentett WiFi-beállítás megmarad.
+- **A v0.1.0 után egyszer USB-n kell feltölteni:** új a partíciós tábla (két 1,9 MB-os hely a későbbi OTA frissítéshez). A mentett hálózat a régi firmware-ből átjön.
 - Indulás után a soros naplóban (115200 baud) megjelenik a `TVCnet ready` sor.
 - A napló utána minden kérést és választ mutat.
 
 ## Weboldal
 
-Ha a modul csatlakozott a WiFi-hez, böngészőből is elérhető, akkor is, ha a TVC-be van dugva:
+A modul weboldalán látszik az állapot és a napló, és itt lehet beállítani a WiFi-t is. Akkor is működik, ha a modul a TVC-be van dugva.
+
+Elérés az otthoni hálózaton:
 
 - `http://tvcnet.local` (mDNS; iPhone-on és a legtöbb asztali gépen megy, Androidon a rendszerverziótól függ),
 - `http://tvcnet` (ha a router DNS-e ismeri a DHCP-neveket),
 - vagy az IP-címén, amit a `PING` program kiír.
 
-Oldalak:
+### Beállító mód (saját WiFi hálózat)
 
-- `/`: állapot (fordítás ideje, WiFi, az utolsó kérés sebességmódja, skew, számlálók), 2 másodpercenként frissül.
-- `/log`: az utolsó 300 naplósor, másodpercenként frissül; a **Törlés** gomb kiüríti.
-- `/log.txt`: ugyanez nyers szövegként, pl. `curl http://tvcnet.local/log.txt`.
+Ha a TVCnet nem tud csatlakozni egyik mentett hálózathoz sem, saját, jelszó nélküli WiFi hálózatot indít `TVCnet` néven:
 
-A napló ugyanaz, ami az USB-n is megy, időbélyeggel (másodperc az indulás óta). A sorok:
+- mentett hálózat nélkül rögtön bekapcsoláskor;
+- egyébként 30 másodpercnyi sikertelen próbálkozás után (például ha a router ki van kapcsolva);
+- vagy ha a lapon a BOOT gombot 3 másodpercig nyomva tartod: ilyenkor 10 percig fut, akkor is, ha van kapcsolat.
+
+Telefonnal erre csatlakozva magától megnyílik a beállító oldal (captive portal). Ha mégsem, a böngészőben a `http://10.0.0.1` címen érhető el. A WiFi fülön a **Hálózatok keresése** kilistázza a környező hálózatokat. Egyet kiválasztva, vagy a nevét beírva (rejtett hálózatnál), a jelszó után a **Mentés és csatlakozás** kipróbálja a csatlakozást. A hálózat csak akkor kerül a mentettek közé, ha a csatlakozás sikerült. Itt a névben és a jelszóban is lehet vessző.
+
+Sikeres csatlakozás után a saját hálózat kb. 1 perc múlva leáll; az oldal kiírja az új IP-címet. Amíg a saját hálózat fut, a TVCnet percenként újra megpróbálja a mentett hálózatokat, de csak akkor, ha éppen egy telefon sincs rácsatlakozva (a keresés közbeni csatornaváltás megszakítaná a telefon kapcsolatát).
+
+A TVC programok (`PING`, `GET`, `TERM`, és a `WIFI` sikertelen csatlakozás után) WiFi nélkül kiírják, hogyan lehet telefonról beállítani.
+
+### Fülek
+
+- **Állapot:** WiFi (név, jelerősség, IP, csatorna), a jelerősség az utolsó 10 percben, és a modem számlálói: az utolsó kérés óta eltelt idő, a sebességmód, skew, kérések, ismétlések, rossz keretek, kereten kívüli byte-ok, a futó hálózati feladat.
+- **WiFi:** legfeljebb 3 mentett hálózat (bekapcsoláskor a legerősebb elérhetőre csatlakozik; ha egyik sem látszik, sorban kipróbálja őket, a rejtett hálózatok miatt), keresés, új hálózat.
+- **Könyvjelzők:** rövid nevek hosszú címekhez, legfeljebb 16. Egy `GET` könyvjelzőt a `GET` parancs URL helyett is elfogad (a `GET` programban elég a nevét beírni), egy `TERM` könyvjelzőt az `OPEN` és az `ATD` `host:port` helyett (`ATDbbs`).
+- **Napló:** az utolsó 300 sor, másodpercenként frissül; **Szünet**, **Letöltés .txt**, **Törlés**.
+- **Rendszer:** firmware verzió, partíció, az OTA frissítés helye (még nem működik), pontos idő NTP-ről időzónával, a visszajelző LED beállítása, újraindítás, a WiFi elfelejtése, gyári visszaállítás.
+
+### Visszajelző LED
+
+A lap RGB LED-je (WS2812B, GPIO21) az állapotot mutatja:
+
+| LED | Jelentés |
+|---|---|
+| rövid fehér villanás | indulás |
+| zöld | csatlakozva |
+| erősebb zöld | kommunikáció a TVC-vel (az utolsó kérés vagy válasz után még 0,5 s); a Rendszer fülön kikapcsolható |
+| sárga, villog | csatlakozni próbál, vagy hálózatot keres |
+| piros | nincs WiFi |
+| két rövid piros villanás | hiba: rossz keret, sikertelen letöltés vagy kapcsolat, elutasított `GET` / `OPEN` |
+| kék, lassan lüktet | beállító mód (a BOOT gomb 3 s-os nyomva tartása után is) |
+
+A fényerő a Rendszer fülön állítható: ki, halvány (alapból), közepes, erős (0-255-ös skálán 6, 24, 80; kommunikáció alatt a zöld ennek háromszorosa: 18, 72, 240). A színsorrend a mi klónunkon GRB, az eredeti Waveshare lapon RGB. Ha a csatlakozott állapot pirosnak látszik, a `status_led.cpp`-ben a `kOrder` értékét kell átírni.
+
+### Napló
+
+A napló ugyanaz, ami az USB-n is megy, időbélyeggel (másodperc az indulás óta). Nyers szövegként: `curl http://tvcnet.local/log.txt`. A sorok:
 
 - `TVC>` / `<TVC`: ép kérés és a rá adott válasz, a sebességmóddal; `bad frame`, `skipped XX`, `half frame dropped`: rossz keret, kereten kívüli byte, új kérés miatt eldobott félkész keret.
 - `motor @t`: a motor vonal egy élcsomagja (kérés vagy zaj), miután elcsendesedett: élek száma, hossz, az első alacsony impulzus és a felismert mód (`-1`: nem váltott).
 - `RX @t`: az UART-on kapott nyers byte-ok hexában, csomagonként legfeljebb 24.
 - `TX @t`: egy kiküldött válasz a végén: félperiódusok száma, az első hossza, és meddig tartott.
-- A WiFi csatlakozás és bontás.
+- `WiFi: ...`: csatlakozás, bontás, a saját hálózat indulása és leállása; `Web: ...`: a weboldalon kért műveletek.
 
 Az `@t` mikroszekundum pontos; a sorok sorrendje nem mindig időrendi, ilyenkor az `@t` a mérvadó.
+
+### JSON API
+
+Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrlapként mennek (`application/x-www-form-urlencoded`).
+
+| Kérés | Hatás |
+|---|---|
+| `GET /api/status` | minden állapot egy JSON-ban (WiFi, keresés eredménye, modem, idő, könyvjelzők) |
+| `GET /api/log`, `GET /log.txt` | a napló (`/log.txt?dl=1`: letöltésként) |
+| `POST /api/scan` | hálózatok keresése, az eredmény a `/api/status`-ban |
+| `POST /api/join` `ssid`, `pass` | csatlakozás próbája, siker esetén mentés |
+| `POST /api/forget` `ssid` | egy mentett hálózat törlése |
+| `POST /api/bookmark` `name`, `kind` (`GET` / `TERM`), `target` | könyvjelző mentése (azonos névvel felülírja) |
+| `POST /api/bookmark/delete` `name` | könyvjelző törlése |
+| `POST /api/tz` `tz` | időzóna |
+| `POST /api/led` `b` (0-3), `a` (0 / 1) | LED fényerő, kommunikáció jelzése |
+| `POST /api/log/clear`, `/api/reboot`, `/api/forget-all`, `/api/factory` | napló törlése, újraindítás, minden hálózat törlése, gyári visszaállítás |
+
+A weboldal forrása az `esp32s3/web/index.html`; fordításkor a `tools/prebuild.py` gzip-eli és a firmware-be teszi, a verziót pedig a `git describe`-ból veszi.

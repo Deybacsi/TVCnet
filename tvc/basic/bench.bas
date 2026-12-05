@@ -81,6 +81,11 @@
 8200 REM N kiirasa szokozok nelkul
 8210 N$=STR$(N):IF N$(1:1)=" " THEN N$=N$(2:LEN(N$))
 8220 PRINT N$;:RETURN
+8300 REM Beallitas telefonrol (WiFi nelkul)
+8310 PRINT "WiFi beallitasa telefonrol:"
+8320 PRINT "csatlakozz a TVCnet WiFi-re,"
+8330 PRINT "majd nyisd meg: 10.0.0.1"
+8340 RETURN
 9000 REM A TVCnet gepi kod betoltese
 9010 M=6656:Q=7972:W=7712:Y=7702:S=0
 9015 K=6683:V=6759:X=8229

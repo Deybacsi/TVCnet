@@ -75,6 +75,9 @@ struct FakeNet final : Network {
         return status::kOk;
     }
     std::uint8_t tcp_open(std::string_view h, std::uint16_t p) override {
+        if (p == 0 && h != "bbs") {
+            return status::kErrParam;  // the only bookmark is bbs
+        }
         start(Kind::Tcp);
         host = std::string(h);
         port = p;
@@ -242,7 +245,8 @@ void test_host_port() {
     std::string_view host;
     std::uint16_t port = 0;
     CHECK(parse_host_port("bbs.example.org:6502", host, port) && host == "bbs.example.org" && port == 6502);
-    CHECK(!parse_host_port("nocolon", host, port));
+    CHECK(parse_host_port("bbs", host, port) && host == "bbs" && port == 0);
+    CHECK(!parse_host_port("", host, port));
     CHECK(!parse_host_port(":23", host, port));
     CHECK(!parse_host_port("h:0", host, port));
     CHECK(!parse_host_port("h:65536", host, port));
@@ -269,10 +273,19 @@ void test_hayes_commands() {
     CHECK(term(hayes, 0, "A/") == "A/\r\r\n2\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATW\"home,secret\"\r") == "ATW\"home,secret\"\r\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATWnocomma\r") == "ATWnocomma\r\r\nERROR\r\n");
-    CHECK(term(hayes, 0, "ATDnoport\r") == "ATDnoport\r\r\nERROR\r\n");
+    CHECK(term(hayes, 0, "ATDnoport\r") == "ATDnoport\r\r\nNO CARRIER\r\n");
+    CHECK(term(hayes, 0, "ATD:23\r") == "ATD:23\r\r\nERROR\r\n");
     CHECK(term(hayes, 0, "ATZ\r") == "ATZ\r\r\nOK\r\n");
     // A line arriving in pieces
     CHECK(term(hayes, 0, "A") == "A" && term(hayes, 0, "T\r") == "T\r\r\nOK\r\n");
+}
+
+void test_hayes_bookmark() {
+    FakeNet net;
+    Hayes hayes(&net);
+    std::uint8_t st = 0;
+    term(hayes, 0, "ATE0\r");
+    CHECK(term(hayes, kSecond, "ATDbbs\r", &st).empty() && st == status::kBusy && net.host == "bbs" && net.port == 0);
 }
 
 void test_hayes_online() {
@@ -593,6 +606,7 @@ int main() {
     test_host_port();
     test_hayes_commands();
     test_hayes_online();
+    test_hayes_bookmark();
     test_hayes_full_queue();
     test_hayes_fetch();
     test_modem_tcp();

@@ -5,21 +5,29 @@
 
 #include <Arduino.h>
 
+#include <atomic>
 #include <deque>
 #include <string>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include "bookmarks.hpp"
 #include "tvcnet/hal.hpp"
+#include "wifi_manager.hpp"
 
 class EspNetwork final : public tvcnet::Network {
 public:
     static constexpr std::size_t kBuffer = 32 * 1024;
     static constexpr std::size_t kSendQueue = 4096;
 
-    // Joins the stored network, if any, and starts the job task.
+    EspNetwork(WifiManager& wifi, const Bookmarks& bookmarks) : wifi_(wifi), bookmarks_(bookmarks) {}
+    // Starts the job task; WifiManager::begin() comes first.
     void begin();
+    // The running job for the web page, e.g. "TCP bbs.example.org:23"; empty: none
+    std::string describe() const;
+    // Failed jobs and refused GET / OPEN requests since the start, for the status LED
+    std::uint32_t errors() const { return errors_; }
 
     bool wifi_connected() const override;
     std::array<std::uint8_t, 4> ip() const override;
@@ -42,7 +50,10 @@ private:
     void fail(std::uint32_t id, std::uint8_t code, std::uint16_t http_status = 0);
     bool current(std::uint32_t id) const { return id == job_id_; }
 
+    WifiManager& wifi_;
+    const Bookmarks& bookmarks_;
     mutable SemaphoreHandle_t mutex_ = nullptr;
+    std::atomic<std::uint32_t> errors_{0};
     TaskHandle_t task_ = nullptr;
     // Guarded by mutex_
     std::uint32_t job_id_ = 0;

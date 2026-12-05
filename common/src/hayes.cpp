@@ -52,6 +52,11 @@ std::string dotted(const std::array<std::uint8_t, 4>& ip) {
 
 bool parse_host_port(std::string_view text, std::string_view& host, std::uint16_t& port) {
     const std::size_t colon = text.rfind(':');
+    if (colon == std::string_view::npos && !text.empty()) {
+        host = text;
+        port = 0;
+        return true;
+    }
     if (colon == std::string_view::npos || colon == 0 || colon + 1 == text.size() || colon + 6 < text.size()) {
         return false;
     }

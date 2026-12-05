@@ -13,7 +13,7 @@
 90 IF PEEK(W+2)=1 THEN 130
 100 PRINT ".";:FOR T=1 TO 300:NEXT T
 110 NEXT K
-120 PRINT:PRINT "Nem sikerult csatlakozni.":END
+120 PRINT:PRINT "Nem sikerult csatlakozni.":GOSUB 8300:END
 130 PRINT:PRINT "Csatlakozva, IP: ";
 140 FOR K=3 TO 6:N=PEEK(W+K):GOSUB 8200:IF K<6 THEN PRINT ".";
 150 NEXT K:PRINT
@@ -32,6 +32,11 @@
 8200 REM N kiirasa szokozok nelkul
 8210 N$=STR$(N):IF N$(1:1)=" " THEN N$=N$(2:LEN(N$))
 8220 PRINT N$;:RETURN
+8300 REM Beallitas telefonrol (WiFi nelkul)
+8310 PRINT "WiFi beallitasa telefonrol:"
+8320 PRINT "csatlakozz a TVCnet WiFi-re,"
+8330 PRINT "majd nyisd meg: 10.0.0.1"
+8340 RETURN
 9000 REM A TVCnet gepi kod betoltese
 9010 M=6656:Q=7644:W=7384:Y=7374:S=0
 9020 FOR I=0 TO 727:READ B:POKE M+I,B:S=S+B:NEXT I

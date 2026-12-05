@@ -3,13 +3,13 @@
 
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
-#include <Preferences.h>
 #include <WiFi.h>
 
 #include <algorithm>
 #include <memory>
 
 #include "tvcnet/codes.hpp"
+#include "tvcnet/hayes.hpp"
 
 namespace st = tvcnet::status;
 
@@ -24,24 +24,10 @@ private:
     SemaphoreHandle_t mutex_;
 };
 
-constexpr const char* kPrefs = "tvcnet";
-
 }  // namespace
 
 void EspNetwork::begin() {
     mutex_ = xSemaphoreCreateMutex();
-    WiFi.setHostname("tvcnet");  // before WiFi.mode(): the DHCP name
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
-    Preferences prefs;
-    if (prefs.begin(kPrefs, true)) {
-        const String ssid = prefs.getString("ssid", "");
-        const String pass = prefs.getString("pass", "");
-        prefs.end();
-        if (!ssid.isEmpty()) {
-            WiFi.begin(ssid.c_str(), pass.c_str());
-        }
-    }
     xTaskCreatePinnedToCore(task_entry, "tvcnet-net", 8192, this, 1, &task_, 0);
 }
 
@@ -55,27 +41,28 @@ std::array<std::uint8_t, 4> EspNetwork::ip() const {
     return {ip[0], ip[1], ip[2], ip[3]};
 }
 
-bool EspNetwork::wifi_join(std::string_view ssid, std::string_view password) {
-    if (ssid.empty() || ssid.size() > 32 || password.size() > 63) {
-        return false;
+bool EspNetwork::wifi_join(std::string_view ssid, std::string_view password) { return wifi_.join(ssid, password); }
+
+std::string EspNetwork::describe() const {
+    Lock lock(mutex_);
+    if (!job_) {
+        return {};
     }
-    const std::string s(ssid), p(password);
-    Preferences prefs;
-    if (prefs.begin(kPrefs, false)) {
-        prefs.putString("ssid", s.c_str());
-        prefs.putString("pass", p.c_str());
-        prefs.end();
-    }
-    WiFi.disconnect();
-    WiFi.begin(s.c_str(), p.c_str());
-    return true;
+    const char* state = error_ ? ", hiba" : finished_ ? ", vége" : "";
+    return tcp_ ? "TCP " + host_ + ":" + std::to_string(port_) + state : "GET " + url_ + state;
 }
 
 std::uint8_t EspNetwork::http_get(std::string_view url) {
+    std::optional<Bookmark> mark;
+    if (url.find("://") == std::string_view::npos && (mark = bookmarks_.find(url)) && !mark->tcp) {
+        url = mark->target;
+    }
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+        ++errors_;
         return st::kErrParam;
     }
     if (!wifi_connected()) {
+        ++errors_;
         return st::kErrNoWifi;
     }
     {
@@ -88,10 +75,20 @@ std::uint8_t EspNetwork::http_get(std::string_view url) {
 }
 
 std::uint8_t EspNetwork::tcp_open(std::string_view host, std::uint16_t port) {
+    std::optional<Bookmark> mark;
+    if (port == 0) {
+        mark = bookmarks_.find(host);
+        if (!mark || !mark->tcp || !tvcnet::parse_host_port(mark->target, host, port) || port == 0) {
+            ++errors_;
+            return st::kErrParam;
+        }
+    }
     if (host.empty() || host.size() > 253) {
+        ++errors_;
         return st::kErrParam;
     }
     if (!wifi_connected()) {
+        ++errors_;
         return st::kErrNoWifi;
     }
     {
@@ -137,6 +134,7 @@ void EspNetwork::start_job(bool tcp) {
 }
 
 void EspNetwork::fail(std::uint32_t id, std::uint8_t code, std::uint16_t http_status) {
+    ++errors_;
     Lock lock(mutex_);
     if (current(id)) {
         error_ = code;

@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A small web page on the home network (http://tvcnet.local): the status and the log, for when USB is not plugged in.
+// The web page (web/index.html, http://tvcnet.local or http://10.0.0.1 on the setup network) and its JSON API.
 #pragma once
 
 #include <Arduino.h>
+#include <DNSServer.h>
 #include <WebServer.h>
 
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <string>
 
+#include "bookmarks.hpp"
+#include "esp_network.hpp"
 #include "rmt_line.hpp"
+#include "status_led.hpp"
 #include "tvcnet/hal.hpp"
 #include "tvcnet/modem.hpp"
+#include "wifi_manager.hpp"
 
 // The log: each line goes to USB and into a ring of the last kLines; any task may write it
 class RingLog final : public tvcnet::Log {
@@ -27,21 +33,41 @@ private:
     std::deque<std::string> lines_;
 };
 
+struct WebParts {
+    RingLog& log;
+    const tvcnet::Modem& modem;
+    const RmtLine& line;
+    const EspNetwork& network;
+    WifiManager& wifi;
+    Bookmarks& bookmarks;
+    StatusLed& led;
+    const std::atomic<std::uint64_t>& last_request_us;  // esp_timer time of the last request, 0: none yet
+};
+
 class WebUi {
 public:
     static constexpr const char* kHostname = "tvcnet";
 
-    WebUi(RingLog& log, const tvcnet::Modem& modem, const RmtLine& line) : log_(log), modem_(modem), line_(line) {}
-    // After WiFi.mode(): starts mDNS and the server in its own task, so a slow page never stalls the modem's loop
+    explicit WebUi(const WebParts& parts) : p_(parts) {}
+    // After WifiManager::begin(): the clock, mDNS, and the server in its own task, so a slow page never stalls the modem
     void begin();
 
 private:
     static void task_entry(void* self);
-    void status_page();
-    void log_page();
+    void task();
+    bool captive();
+    void page();
+    void status();
+    void post_join();
+    void post_bookmark();
+    void post_timezone();
+    void send_json(const std::string& json);
+    void ok() { server_.send(204); }
 
-    RingLog& log_;
-    const tvcnet::Modem& modem_;
-    const RmtLine& line_;
+    WebParts p_;
     WebServer server_{80};
+    DNSServer dns_;
+    bool dns_on_ = false;
+    std::uint32_t restart_at_ = 0;  // millis(), 0: none
+    std::string tz_;
 };

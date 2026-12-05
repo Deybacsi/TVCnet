@@ -58,14 +58,19 @@ Egy [ESP32-S3-Zero](https://www.waveshare.com/esp32-s3-zero.htm), egy 5 pólusú
   - `TERM`: egyszerű terminál.
 - [tvc/](tvc/README.md): Z80 assembly rutinok (`tvcnet.inc`) és tesztprogramok, sjasmplus-szal fordíthatók.
 
-Első használatkor a `WIFI` programmal kell megadni a WiFi hálózat nevét és jelszavát. A TVCnet elmenti őket, és bekapcsoláskor magától csatlakozik. A hálózat nevében nem lehet vessző, mert a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól (a jelszóban lehet).
+Első használatkor meg kell adni a WiFi hálózatot, kétféleképpen:
+
+- **Telefonról:** WiFi nélkül a TVCnet saját, `TVCnet` nevű hálózatot indít. Erre csatlakozva megnyílik a beállító oldal (ha nem, a `http://10.0.0.1` címen), ahol hálózatot lehet keresni és jelszót megadni. Részletek: [FIRMWARE.md](FIRMWARE.md#weboldal).
+- **A TVC-ről** a `WIFI` programmal. A hálózat nevében itt nem lehet vessző, mert a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól (a jelszóban lehet).
+
+A TVCnet legfeljebb 3 hálózatot jegyez meg, és bekapcsoláskor a legerősebb elérhetőre csatlakozik. A weboldalán (`http://tvcnet.local`) látszik az állapot és a napló, és könyvjelzőket is lehet felvenni: rövid neveket hosszú URL-ekhez és BBS címekhez.
 
 ## Fejlesztőknek
 
 | Mappa | Tartalom |
 |---|---|
 | `common/` | hardverfüggetlen C++17: keret, vonali kód, parancs- és állapotkódok, a modem (váltakozó bit, parancsok, `NEXT`), a Hayes modem (`TERM`), a HAL felület. Ugyanez a kód fordul a freeTVC emulátorba is, ezért Arduino és ESP-IDF fejléc nem lehet benne. |
-| `esp32s3/` | az ESP hardverfüggő része (UART vétel, RMT adás, WiFi, HTTP, TCP); PlatformIO projekt |
+| `esp32s3/` | az ESP hardverfüggő része (UART vétel, RMT adás, WiFi, beállító hálózat, HTTP, TCP, weboldal a `web/` mappában); PlatformIO projekt |
 | `tests/` | a `common/` host tesztjei hamis hálózattal |
 | `tvc/` | TVC oldali programok: assembly rutinok és tesztek, BASIC példák |
 

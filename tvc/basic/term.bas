@@ -5,6 +5,7 @@
 10 PRINT "TVCnet terminal (Hayes AT)"
 20 PRINT "Pl.: ATI, ATDhost:port, +++, ATH"
 30 PRINT "Kilepes: CTRL+ESC"
+35 C=3:D$="":GOSUB 8000:IF PEEK(W+2)=0 THEN GOSUB 8300
 40 POKE Q,48
 50 K$=INKEY$:L=LEN(K$):POKE Q+1,L:IF L THEN POKE Q+2,ORD(K$)
 60 Z=USR(M):IF PEEK(W) THEN GOSUB 8100
@@ -23,6 +24,11 @@
 8200 REM N kiirasa szokozok nelkul
 8210 N$=STR$(N):IF N$(1:1)=" " THEN N$=N$(2:LEN(N$))
 8220 PRINT N$;:RETURN
+8300 REM Beallitas telefonrol (WiFi nelkul)
+8310 PRINT "WiFi beallitasa telefonrol:"
+8320 PRINT "csatlakozz a TVCnet WiFi-re,"
+8330 PRINT "majd nyisd meg: 10.0.0.1"
+8340 RETURN
 9000 REM A TVCnet gepi kod betoltese
 9010 M=6656:Q=7644:W=7384:Y=7374:S=0
 9020 FOR I=0 TO 727:READ B:POKE M+I,B:S=S+B:NEXT I

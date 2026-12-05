@@ -31,9 +31,9 @@ public:
     virtual std::array<std::uint8_t, 4> ip() const = 0;
     // Stores the credentials and starts joining; false if they are unusable.
     virtual bool wifi_join(std::string_view ssid, std::string_view password) = 0;
-    // Starts a GET of `url` (http:// or https://), closing any earlier job; status::kOk or an error code.
+    // Starts a GET of `url` (http://, https:// or a bookmark name), closing any earlier job; status::kOk or an error code.
     virtual std::uint8_t http_get(std::string_view url) = 0;
-    // Starts a TCP connection to host:port, closing any earlier job; status::kOk or an error code.
+    // Starts a TCP connection to host:port (port 0: `host` is a bookmark name), closing any earlier job; kOk or an error.
     virtual std::uint8_t tcp_open(std::string_view host, std::uint16_t port) = 0;
     // Queues bytes for the TCP connection, also while it is still connecting; status::kOk, kNone (no TCP job),
     // kBusy (the send queue is full) or an error code.

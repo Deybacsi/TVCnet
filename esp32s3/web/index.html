@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TVCnet</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101214);--ink:light-dark(#15171a,#e7e9ec);--mute:light-dark(#5d646d,#9aa2ab);--rule:light-dark(#e2e4e7,#272b30);--panel:light-dark(#f4f5f6,#171a1e);--acc:light-dark(#1f45c9,#86a2ff);--ok:light-dark(#16833a,#52c776);--bad:light-dark(#c22f2a,#ff6d64);--warn:light-dark(#9a6a00,#e8b744)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.v{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:14.5px;font-variant-numeric:tabular-nums}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+header{background:#0c0d0f;color:#f2f3f5}
+header .wrap{display:flex;align-items:center;gap:14px;padding-block:14px}
+.mark{display:grid;grid-template-columns:repeat(2,7px);gap:2px}
+.mark i{width:7px;height:7px;display:block}
+.name{font-weight:700;font-size:21px;letter-spacing:-.01em}
+.host{margin-left:auto;color:#a9afb7;font-size:13.5px}
+.host.off{color:#ff8a80}
+nav{border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--bg);z-index:2}
+nav .wrap{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+nav a{flex:none;padding:12px 12px 10px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;font-size:15px}
+nav a[aria-current]{color:var(--ink);border-color:var(--ink);font-weight:600}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main.wrap{padding-block:24px 48px}
+section[hidden],[hidden]{display:none!important}
+h2{font-size:15px;margin:28px 0 8px;font-weight:650}
+h2:first-child{margin-top:4px}
+.lead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding-bottom:16px;border-bottom:1px solid var(--rule)}
+.state{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.1;overflow-wrap:anywhere}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px;vertical-align:3px}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:16px;vertical-align:-2px;flex:none}
+.bars i{width:4px;background:var(--rule);display:block}
+.bars i.on{background:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
+dl{margin:0}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--rule)}
+dt{color:var(--mute);flex:none}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.fig{position:relative;height:120px;margin-top:6px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px system-ui,sans-serif;fill:var(--mute)}
+.note{color:var(--mute);font-size:13.5px;margin:6px 0 0}
+.banner{background:var(--panel);border-left:3px solid var(--warn);padding:12px 14px;margin-bottom:18px}
+.banner b{display:block;margin-bottom:2px}
+button,.btn{display:inline-flex;align-items:center;font:inherit;font-size:15px;min-height:40px;padding:0 14px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:3px;cursor:pointer;text-decoration:none}
+button.pri{background:var(--ink);color:var(--bg)}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.4;cursor:default}
+button:not(:disabled):hover,.btn:hover{background:var(--panel)}
+button.pri:not(:disabled):hover{background:color-mix(in srgb,var(--ink) 85%,var(--bg))}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.list li{display:flex;align-items:center;gap:12px;padding:9px 2px;border-bottom:1px solid var(--rule)}
+.list li.pick{cursor:pointer}
+.list li.pick:hover,.list li.sel{background:var(--panel)}
+.list .grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:12.5px;color:var(--mute);white-space:nowrap}
+.x{border:0;min-height:32px;padding:0 8px;color:var(--mute);background:none}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+input,select{font:inherit;font-size:16px;width:100%;min-height:42px;padding:0 10px;border:1px solid color-mix(in srgb,var(--ink) 35%,var(--bg));border-radius:3px;background:var(--bg);color:var(--ink)}
+.pw{display:flex;gap:6px}
+.pw button{flex:none}
+form{max-width:440px}
+.result{margin-top:14px;padding:12px 14px;background:var(--panel);border-left:3px solid var(--mute)}
+.result b{display:block}
+.result.ok{border-color:var(--ok)}.result.bad{border-color:var(--bad)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:500;color:var(--mute);font-size:14px;padding:6px 10px 6px 0;border-bottom:1px solid var(--rule)}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:middle}
+td.url{overflow-wrap:anywhere}
+.bmf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,3fr);gap:0 10px}
+.log{background:var(--panel);padding:10px 12px;height:min(60vh,520px);overflow:auto;margin:10px 0 0;white-space:pre-wrap;word-break:break-all;font-size:13px;line-height:1.55}
+.log .in{color:var(--acc)}.log .er{color:var(--bad)}
+.confirm{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
+.err{color:var(--bad);font-size:14px;margin:8px 0 0}
+.chk{display:flex;gap:10px;align-items:center;margin:14px 0 0;color:var(--ink);font-size:15px;cursor:pointer}
+.chk input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--ink)}
+.leg{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
+.leg li{display:flex;gap:10px;align-items:center;padding:3px 0}
+.leg i{width:10px;height:10px;border-radius:50%;flex:none}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}.grid>div+div>h2:first-child{margin-top:28px}.state{font-size:24px}th,td{padding-right:6px}.hide-s{display:none}.bmf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bmf>div:last-child{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<span class="mark" aria-hidden="true"><i style="background:#e8423a"></i><i style="background:#3dbb5c"></i><i style="background:#3f6bff"></i><i style="background:#f2c230"></i></span>
+<span class="name">TVCnet</span>
+<span class="host v" id="host"></span>
+</div></header>
+
+<nav><div class="wrap" id="tabs">
+<a href="#allapot">Állapot</a><a href="#wifi">WiFi</a><a href="#konyvjelzok">Könyvjelzők</a><a href="#naplo">Napló</a><a href="#rendszer">Rendszer</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="allapot">
+<div id="ap-banner" class="banner" hidden><b>Beállító mód</b>A TVCnet nem talált ismert WiFi hálózatot. Ha bezárod ezt az ablakot, a <span class="v">http://10.0.0.1</span> címen bármikor visszajöhetsz ide.</div>
+<div class="lead"><div class="state" id="st-line">Betöltés…</div><div id="st-sig"></div></div>
+<div class="grid">
+<div>
+<h2>Hálózat</h2>
+<dl id="dl-net"></dl>
+<h2>Jelerősség, utolsó 10 perc</h2>
+<div class="fig"><svg id="spark" role="img" aria-label="Jelerősség az utolsó 10 percben"></svg></div>
+<p class="note">-70 dBm alatt lassulhat a kapcsolat. A modul a gép hátulján van, a kerámia antenna iránya számít.</p>
+</div>
+<div>
+<h2>Modem</h2>
+<dl id="dl-modem"></dl>
+</div>
+</div>
+</section>
+
+<section id="wifi" hidden>
+<h2>Mentett hálózatok</h2>
+<ul class="list" id="saved"></ul>
+<p class="note">Legfeljebb 3 hálózat. Bekapcsoláskor a legerősebb elérhetőre csatlakozik.</p>
+<h2>Új hálózat</h2>
+<div class="row"><button id="scan-btn" type="button">Hálózatok keresése</button><span class="tag" id="scan-st"></span></div>
+<ul class="list" id="scan" style="margin-top:10px"></ul>
+<form id="f-join" autocomplete="off">
+<label for="ssid">Hálózat neve</label>
+<input id="ssid" required maxlength="32" placeholder="válassz fent, vagy írd be (rejtett hálózat)">
+<label for="pass">Jelszó</label>
+<div class="pw"><input id="pass" type="password" maxlength="64"><button type="button" id="pw-eye">Mutat</button></div>
+<p class="note">A névben és a jelszóban is lehet vessző vagy ékezet.</p>
+<div class="row" style="margin-top:14px"><button class="pri" id="join-btn">Mentés és csatlakozás</button></div>
+</form>
+<div id="join-res" class="result" hidden></div>
+</section>
+
+<section id="konyvjelzok" hidden>
+<h2>Könyvjelzők</h2>
+<p class="note" style="margin:0 0 10px">A TVC-n elég a rövid nevet beírni a teljes cím helyett: a <span class="v">GET</span> programban <span class="v">hir</span>, a terminálban <span class="v">ATDbbs</span>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Név</th><th>Mire</th><th>Cím</th><th></th></tr></thead>
+<tbody id="bm"></tbody>
+</table></div>
+<form id="f-bm" style="max-width:none">
+<div class="bmf">
+<div><label for="bm-n">Név</label><input id="bm-n" maxlength="8" required></div>
+<div><label for="bm-k">Mire</label><select id="bm-k"><option>GET</option><option>TERM</option></select></div>
+<div><label for="bm-u">Cím</label><input id="bm-u" maxlength="200" required placeholder="https://… vagy host:port"></div>
+</div>
+<div class="row" style="margin-top:12px"><button>Mentés</button></div>
+<p class="err" id="bm-err" hidden></p>
+</form>
+<p class="note">Azonos névvel mentve felülírja a régit. Legfeljebb 16 könyvjelző.</p>
+</section>
+
+<section id="naplo" hidden>
+<div class="row">
+<button id="log-run" type="button">Szünet</button>
+<a class="btn" href="/log.txt?dl=1">Letöltés .txt</a>
+<button id="log-clr" type="button">Törlés</button>
+<span class="tag" id="log-st"></span>
+</div>
+<pre class="log v" id="log"></pre>
+</section>
+
+<section id="rendszer" hidden>
+<div class="grid">
+<div>
+<h2>Firmware</h2>
+<dl id="dl-fw"></dl>
+<h2>Frissítés</h2>
+<label for="ota-v">Elérhető verziók</label>
+<select id="ota-v" disabled><option id="ota-cur"></option></select>
+<div class="row" style="margin-top:10px"><button disabled>Frissítés</button></div>
+<p class="note">Hamarosan: a GitHub kiadások közül lehet választani, a TVCnet maga tölti le.</p>
+</div>
+<div>
+<h2>Pontos idő</h2>
+<dl><div><dt>Most</dt><dd class="v" id="clock">-</dd></div><div><dt>Forrás</dt><dd class="v">pool.ntp.org</dd></div></dl>
+<label for="tz">Időzóna</label>
+<select id="tz"></select>
+<p class="note">A TVC egy későbbi paranccsal kérdezheti le.</p>
+<h2>Visszajelző LED</h2>
+<label for="led-b">Fényerő</label>
+<select id="led-b"><option value="0">Ki</option><option value="1">Halvány</option><option value="2">Közepes</option><option value="3">Erős</option></select>
+<label class="chk"><input type="checkbox" id="led-a">Kommunikáció jelzése (erősebb zöld)</label>
+<ul class="leg">
+<li><i style="background:#2bb24c"></i>zöld: csatlakozva, erősebben: kommunikáció</li>
+<li><i style="background:#f0a800"></i>sárga, villog: csatlakozni próbál</li>
+<li><i style="background:#e0302a"></i>piros: nincs WiFi; két rövid villanás: hiba</li>
+<li><i style="background:#3060ff"></i>kék, lassan lüktet: beállító mód</li>
+<li><i style="background:#fff;box-shadow:0 0 0 1px var(--rule)"></i>fehér villanás: indulás</li>
+</ul>
+<h2>Karbantartás</h2>
+<div style="display:grid;gap:8px;justify-items:start" id="maint"></div>
+</div>
+</div>
+</section>
+
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const post=(url,data)=>fetch(url,{method:'POST',body:new URLSearchParams(data||{})});
+let d=null,got=0,joinSent=null,scanned=false,logRun=true,offline=false;
+
+const lvl=r=>r>-60?4:r>-70?3:r>-80?2:1;
+const bars=r=>'<span class="bars" aria-label="'+lvl(r)+' / 4">'+[5,8,12,16].map((h,i)=>'<i style="height:'+h+'px" class="'+(i<lvl(r)?'on':'')+'"></i>').join('')+'</span>';
+const row=(k,v)=>'<div><dt>'+k+'</dt><dd class="v">'+v+'</dd></div>';
+const hms=s=>Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const mb=b=>(b/1048576).toFixed(2).replace('.',',');
+const ago=s=>s<0?'még nem volt':s<60?s+' s':s<3600?Math.floor(s/60)+' perc':Math.floor(s/3600)+' óra';
+const keep={};
+const setHTML=(id,html)=>{if(keep[id]!==html){keep[id]=html;$(id).innerHTML=html;}};
+
+function status(){
+const n=d.net,m=d.modem,up=d.up+Math.floor((Date.now()-got)/1000);
+$('ap-banner').hidden=!n.ap||n.ok;
+$('host').textContent=offline?'nincs kapcsolat':location.host||'tvcnet.local';
+$('host').classList.toggle('off',offline);
+if(n.ok){
+setHTML('st-line','<span class="dot" style="background:var(--ok)"></span>'+esc(n.ssid));
+setHTML('st-sig',bars(n.rssi)+' <span class="v">'+n.rssi+' dBm</span>');
+}else{
+setHTML('st-line','<span class="dot" style="background:var(--warn)"></span>Nincs WiFi');
+setHTML('st-sig',n.ap?'<a href="#wifi" style="color:var(--acc)">Hálózat beállítása</a>':'<span class="tag">csatlakozás…</span>');
+}
+let net=n.ok?row('IP',esc(n.ip))+row('Név','tvcnet.local')+row('Csatorna',n.ch):row('Keresett hálózatok',n.saved.length?esc(n.saved.join(', ')):'nincs mentett');
+if(n.ap)net+=row('Beállító hálózat','TVCnet, 10.0.0.1')+row('Rajta lévő eszköz',n.apn)+(n.apstop>=0?row('Leáll',n.apstop+' s múlva'):'');
+$('dl-net').innerHTML=net+row('Üzemidő',hms(up));
+$('dl-modem').innerHTML=row('Utolsó kérés',ago(m.last))+row('Sebességmód',m.mode+' ('+m.baud+' baud, T = '+m.t+' µs)')+row('Skew',m.skew+' µs')+row('Kérések',m.req)+row('Ismétlések',m.rep)+row('Rossz keretek',m.bad)+row('Kereten kívüli byte',m.skip)+row('Hálózati feladat',m.job?esc(m.job):'nincs')+row('Szabad memória',Math.round(d.heap/1024)+' KB');
+draw();
+}
+
+const sp=$('spark');
+const draw=()=>{
+const W=sp.clientWidth,H=sp.clientHeight,l=30,r=6,t=8,b=20,lo=-90,hi=-20;
+if(!W||!d)return;
+const h=d.net.hist,x=i=>l+i*(W-l-r)/(h.length-1),y=v=>t+(hi-Math.max(lo,Math.min(hi,v)))*(H-t-b)/(hi-lo);
+let path='',pen=false,last=-1;
+h.forEach((v,i)=>{if(v){path+=(pen?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1);pen=true;last=i;}else pen=false;});
+const grid=[-20,-40,-60,-80].map(v=>'<line x1="'+l+'" x2="'+(W-r)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--rule)"/><text x="'+(l-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>').join('');
+sp.innerHTML='<rect x="'+l+'" y="'+y(-70)+'" width="'+(W-l-r)+'" height="'+(y(-90)-y(-70))+'" fill="var(--panel)"/>'+grid+(path?'<path d="'+path+'" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/>':'')+(last>=0?'<circle cx="'+x(last)+'" cy="'+y(h[last])+'" r="3.5" fill="var(--acc)"/>':'')+'<text x="'+l+'" y="'+(H-4)+'">−10 perc</text><text x="'+(W-r)+'" y="'+(H-4)+'" text-anchor="end">most</text>';
+};
+const ro=new ResizeObserver(draw);ro.observe(sp);
+
+function wifi(){
+const n=d.net;
+setHTML('saved',n.saved.map(s=>'<li><span class="grow">'+esc(s)+'</span>'+(n.ok&&s===n.ssid?'<span class="tag" style="color:var(--ok)">csatlakozva</span>':'')+'<button class="x" data-del="'+esc(s)+'">Elfelejt</button></li>').join('')||'<li><span class="tag">Nincs mentett hálózat.</span></li>');
+$('scan-btn').disabled=!!n.scanning;
+$('scan-st').textContent=n.scanning?'Keresés…':scanned?n.scan.length+' hálózat':'';
+const sel=$('ssid').value;
+setHTML('scan',scanned&&!n.scanning?n.scan.map((e,i)=>'<li class="pick'+(e.s===sel?' sel':'')+'" data-i="'+i+'" tabindex="0">'+bars(e.r)+'<span class="grow">'+esc(e.s)+'</span><span class="tag hide-s">'+e.c+'. csatorna</span><span class="tag">'+(e.o?'nyílt':'jelszavas')+'</span></li>').join(''):'');
+if(joinSent&&n.jssid===joinSent){
+const res=$('join-res');res.hidden=false;
+if(n.join===1){res.className='result';res.textContent='Csatlakozás: '+joinSent+' …';}
+else if(n.join===3){res.className='result bad';res.innerHTML='<b>Nem sikerült.</b>Hibás jelszó, vagy a hálózat nem válaszol. A beállítás nem lett mentve.';joinSent=null;$('join-btn').disabled=false;}
+else if(n.join===2&&n.ok){res.className='result ok';res.innerHTML='<b>Csatlakozva: '+esc(n.ssid)+'</b>Új cím: <span class="v">'+esc(n.ip)+'</span>.'+(n.ap?' A TVCnet saját hálózata kb. 1 perc múlva leáll. Utána a telefont tedd vissza az otthoni hálózatra, és nyisd meg: <span class="v">http://tvcnet.local</span>':'');joinSent=null;$('join-btn').disabled=false;}
+}
+}
+$('saved').onclick=e=>{const s=e.target.dataset.del;if(s!==undefined)post('/api/forget',{ssid:s}).then(poll);};
+const scan=()=>{scanned=true;post('/api/scan').then(()=>setTimeout(poll,300));};
+$('scan-btn').onclick=scan;
+const pick=li=>{const e=d.net.scan[li.dataset.i];$('ssid').value=e.s;document.querySelectorAll('#scan li').forEach(x=>x.classList.toggle('sel',x===li));$('pass').value='';$('pass').disabled=!!e.o;if(!e.o)$('pass').focus();};
+$('scan').onclick=e=>{const li=e.target.closest('li[data-i]');if(li)pick(li);};
+$('scan').onkeydown=e=>{if(e.key==='Enter'){const li=e.target.closest('li[data-i]');if(li)pick(li);}};
+$('ssid').oninput=()=>{$('pass').disabled=false;};
+$('pw-eye').onclick=()=>{const p=$('pass');p.type=p.type==='password'?'text':'password';$('pw-eye').textContent=p.type==='password'?'Mutat':'Elrejt';};
+$('f-join').onsubmit=e=>{
+e.preventDefault();
+const ssid=$('ssid').value,pass=$('pass').disabled?'':$('pass').value,res=$('join-res');
+res.hidden=false;res.className='result';res.textContent='Csatlakozás: '+ssid+' …';
+post('/api/join',{ssid,pass}).then(r=>{
+if(r.ok){joinSent=ssid;$('join-btn').disabled=true;setTimeout(poll,500);}
+else r.text().then(t=>{res.className='result bad';res.textContent=t;});
+});
+};
+
+function marks(){
+setHTML('bm',d.bm.map(b=>'<tr><td class="v">'+esc(b.n)+'</td><td>'+(b.t?'TERM':'GET')+'</td><td class="v url">'+esc(b.u)+'</td><td style="text-align:right"><button class="x" data-edit="'+esc(b.n)+'">Módosít</button><button class="x" data-del="'+esc(b.n)+'">Törlés</button></td></tr>').join('')||'<tr><td colspan="4" class="tag">Még nincs könyvjelző.</td></tr>');
+}
+$('bm').onclick=e=>{
+const del=e.target.dataset.del,ed=e.target.dataset.edit;
+if(del!==undefined)post('/api/bookmark/delete',{name:del}).then(poll);
+if(ed!==undefined){const b=d.bm.find(x=>x.n===ed);$('bm-n').value=b.n;$('bm-k').value=b.t?'TERM':'GET';$('bm-u').value=b.u;$('bm-u').focus();}
+};
+$('f-bm').onsubmit=e=>{
+e.preventDefault();
+post('/api/bookmark',{name:$('bm-n').value.trim(),kind:$('bm-k').value,target:$('bm-u').value.trim()}).then(r=>{
+if(r.ok){$('f-bm').reset();$('bm-err').hidden=true;poll();}
+else r.text().then(t=>{$('bm-err').textContent=t;$('bm-err').hidden=false;});
+});
+};
+
+const logEl=$('log');
+function loadLog(){
+fetch('/api/log').then(r=>r.text()).then(t=>{
+const end=logEl.scrollTop+logEl.clientHeight>=logEl.scrollHeight-20,lines=t.split('\n').filter(Boolean);
+logEl.innerHTML=lines.map(l=>{const s=esc(l);return /TVC>/.test(l)?'<span class="in">'+s+'</span>':/bad frame|fail|could not|lost|error/i.test(l)?'<span class="er">'+s+'</span>':s;}).join('\n');
+if(end)logEl.scrollTop=logEl.scrollHeight;
+$('log-st').textContent=lines.length+' sor, legfeljebb 300';
+}).catch(()=>{});
+}
+$('log-run').onclick=()=>{logRun=!logRun;$('log-run').textContent=logRun?'Szünet':'Folytatás';};
+$('log-clr').onclick=()=>post('/api/log/clear').then(loadLog);
+setInterval(()=>{if(logRun&&!$('naplo').hidden&&!document.hidden)loadLog();},1000);
+
+function sys(){
+$('dl-fw').innerHTML=row('Verzió',esc(d.v))+row('Fordítva',esc(d.build))+row('Protokoll',d.proto)+row('Partíció',esc(d.part)+', '+mb(d.app)+' / '+mb(d.appmax)+' MB');
+$('ota-cur').textContent=d.v+' (ez fut)';
+const opts=d.tzs.map(z=>'<option'+(z===d.tz?' selected':'')+'>'+esc(z)+'</option>').join('');
+if(keep.tz!==opts&&document.activeElement!==$('tz')){keep.tz=opts;$('tz').innerHTML=opts;}
+if(document.activeElement!==$('led-b'))$('led-b').value=d.led.b;
+$('led-a').checked=!!d.led.a;$('led-a').disabled=!d.led.b;
+tick();
+}
+const ledSave=()=>post('/api/led',{b:$('led-b').value,a:$('led-a').checked?1:0}).then(poll);
+$('led-b').onchange=ledSave;$('led-a').onchange=ledSave;
+$('tz').onchange=()=>post('/api/tz',{tz:$('tz').value}).then(poll);
+function tick(){
+if(!d||!d.time){$('clock').textContent='még nincs (internet kell)';return;}
+const p=d.time.split(/[- :]/).map(Number),t=new Date(p[0],p[1]-1,p[2],p[3],p[4],p[5]+Math.floor((Date.now()-got)/1000));
+const z=v=>String(v).padStart(2,'0');
+$('clock').textContent=t.getFullYear()+'-'+z(t.getMonth()+1)+'-'+z(t.getDate())+' '+z(t.getHours())+':'+z(t.getMinutes())+':'+z(t.getSeconds());
+}
+setInterval(()=>{tick();if(d&&!$('allapot').hidden)status();},1000);
+
+const maint=[['Újraindítás','','/api/reboot','Újraindul, a beállítások megmaradnak.'],['WiFi elfelejtése','danger','/api/forget-all','Minden mentett hálózat törlődik, utána beállító mód.'],['Gyári visszaállítás','danger','/api/factory','WiFi, könyvjelzők, időzóna: minden törlődik, majd újraindul.']];
+const renderMaint=()=>{$('maint').innerHTML=maint.map((m,i)=>'<div data-m="'+i+'"><button class="'+m[1]+'" data-go="'+i+'">'+m[0]+'</button></div>').join('');};
+$('maint').onclick=e=>{
+const go=e.target.dataset.go,yes=e.target.dataset.yes;
+if(go!==undefined){const m=maint[go];e.target.parentNode.innerHTML='<span class="confirm"><span>'+m[3]+'</span><button class="'+(m[1]||'pri')+'" data-yes="'+go+'">'+m[0]+'</button><button data-no="1">Mégse</button></span>';}
+else if(yes!==undefined){const box=e.target.closest('[data-m]');post(maint[yes][2]).then(()=>{box.innerHTML='<span class="tag">Kész.</span>';setTimeout(renderMaint,3000);setTimeout(poll,2000);});}
+else if(e.target.dataset.no)renderMaint();
+};
+renderMaint();
+
+let timer=0,first=true;
+function poll(){
+clearTimeout(timer);
+fetch('/api/status').then(r=>r.json()).then(j=>{
+d=j;got=Date.now();offline=false;
+if(first&&d.net.ap&&!d.net.ok&&!location.hash)location.hash='#wifi';
+first=false;
+if(d.net.ap&&!d.net.ok&&!scanned&&!d.net.scanning)scan();
+status();wifi();marks();sys();
+}).catch(()=>{
+offline=true;$('host').textContent='nincs kapcsolat';$('host').classList.add('off');
+if(joinSent){const res=$('join-res');res.className='result';res.innerHTML='<b>Az oldal elérhetetlenné vált.</b>A TVCnet valószínűleg átváltott a(z) '+esc(joinSent)+' hálózatra. Lépj át oda, és nyisd meg: <span class="v">http://tvcnet.local</span>';}
+}).finally(()=>{timer=setTimeout(poll,d&&(d.net.scanning||joinSent)?700:2000);});
+}
+
+const tabs=[...document.querySelectorAll('#tabs a')];
+function route(){
+const id=(location.hash||'#allapot').slice(1),ok=tabs.some(a=>a.hash==='#'+id)?id:'allapot';
+tabs.forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+ok));
+document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==ok);
+if(ok==='allapot')draw();
+if(ok==='naplo')loadLog();
+}
+addEventListener('hashchange',route);
+route();poll();
+}
+</script>
+</body>
+</html>

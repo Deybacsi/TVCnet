@@ -14,7 +14,7 @@
 
 namespace tvcnet {
 
-// "host:port" with a port of 1-65535; false otherwise.
+// "host:port" with a port of 1-65535, or a bare bookmark name (no colon) with port 0; false otherwise.
 bool parse_host_port(std::string_view text, std::string_view& host, std::uint16_t& port);
 
 class Hayes {

@@ -2,53 +2,65 @@
 #include "web_ui.hpp"
 
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
 #include <esp_timer.h>
 
 #include <cstdio>
+#include <ctime>
 
 #include "tvcnet/codes.hpp"
+#include "web_page.h"
+
+#ifndef TVCNET_VERSION
+#define TVCNET_VERSION "unknown"
+#endif
 
 namespace {
 
-const char kHead[] =
-    "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
-    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>TVCnet</title><style>"
-    "body{font-family:sans-serif;margin:1em;background:#111;color:#cfc}a{color:#8cf}"
-    "td{padding:2px 12px 2px 0}pre{font-size:12px;white-space:pre-wrap;word-break:break-all}"
-    "</style></head><body><p><b>TVCnet</b> &nbsp; <a href=\"/\">Állapot</a> &nbsp; <a href=\"/log\">Napló</a></p>";
+constexpr const char* kPrefs = "tvcnet";
 
-const char kLogBody[] =
-    "<p><button onclick=\"fetch('/clear',{method:'POST'}).then(load)\">Törlés</button> "
-    "<label><input type=\"checkbox\" id=\"run\" checked> frissítés</label></p><pre id=\"log\"></pre><script>"
-    "const log=document.getElementById('log'),run=document.getElementById('run');"
-    "function load(){fetch('/log.txt').then(r=>r.text()).then(t=>{"
-    "const end=innerHeight+scrollY>=document.body.scrollHeight-20;log.textContent=t;"
-    "if(end)scrollTo(0,document.body.scrollHeight)})}"
-    "load();setInterval(()=>{if(run.checked)load()},1000)</script></body></html>";
+struct TimeZone {
+    const char* name;
+    const char* posix;
+};
+constexpr TimeZone kZones[] = {
+    {"Europe/Budapest", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Europe/London", "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"Europe/Helsinki", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"America/New_York", "EST5EDT,M3.2.0,M11.1.0"},
+    {"UTC", "UTC0"},
+};
 
-std::string escape(const String& text) {
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-        case '<': out += "&lt;"; break;
-        case '>': out += "&gt;"; break;
-        case '&': out += "&amp;"; break;
-        default: out += c;
+const TimeZone& zone(const std::string& name) {
+    for (const TimeZone& z : kZones) {
+        if (name == z.name) {
+            return z;
         }
     }
-    return out;
+    return kZones[0];
 }
 
-void row(std::string& html, const char* name, const std::string& value) {
-    html += "<tr><td>";
-    html += name;
-    html += "</td><td>";
-    html += value;
-    html += "</td></tr>";
+std::string json(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            char esc[8];
+            std::snprintf(esc, sizeof esc, "\\u%04x", static_cast<unsigned>(c));
+            out += esc;
+        } else {
+            out += c;
+        }
+    }
+    return out + '"';
 }
 
-std::string number(std::uint32_t value) { return std::to_string(value); }
+std::string field(const char* name, const std::string& value) { return std::string("\"") + name + "\":" + value; }
+std::string field(const char* name, long long value) { return field(name, std::to_string(value)); }
 
 }  // namespace
 
@@ -82,66 +94,226 @@ void RingLog::clear() {
 }
 
 void WebUi::begin() {
+    Preferences prefs;
+    if (prefs.begin(kPrefs, true)) {
+        tz_ = prefs.getString("tz", "").c_str();
+        prefs.end();
+    }
+    tz_ = zone(tz_).name;
+    configTzTime(zone(tz_).posix, "pool.ntp.org", "time.google.com");
+
     if (MDNS.begin(kHostname)) {
         MDNS.addService("http", "tcp", 80);
     } else {
-        log_.line("mDNS failed");
+        p_.log.line("mDNS failed");
     }
-    server_.on("/", HTTP_GET, [this] { status_page(); });
-    server_.on("/log", HTTP_GET, [this] { log_page(); });
-    server_.on("/log.txt", HTTP_GET, [this] {
-        const std::string text = log_.text();
+    server_.on("/", HTTP_GET, [this] { page(); });
+    server_.on("/api/status", HTTP_GET, [this] { status(); });
+    server_.on("/api/log", HTTP_GET, [this] {
+        const std::string text = p_.log.text();
         server_.send(200, "text/plain; charset=utf-8", text.c_str());
     });
-    server_.on("/clear", HTTP_POST, [this] {
-        log_.clear();
-        server_.send(204);
+    server_.on("/log.txt", HTTP_GET, [this] {
+        if (server_.hasArg("dl")) {
+            server_.sendHeader("Content-Disposition", "attachment; filename=\"tvcnet-naplo.txt\"");
+        }
+        const std::string text = p_.log.text();
+        server_.send(200, "text/plain; charset=utf-8", text.c_str());
     });
-    server_.onNotFound([this] { server_.send(404, "text/plain", "Nincs ilyen oldal"); });
+    server_.on("/api/log/clear", HTTP_POST, [this] {
+        p_.log.clear();
+        ok();
+    });
+    server_.on("/api/scan", HTTP_POST, [this] {
+        p_.wifi.request_scan();
+        ok();
+    });
+    server_.on("/api/join", HTTP_POST, [this] { post_join(); });
+    server_.on("/api/forget", HTTP_POST, [this] {
+        p_.wifi.forget(server_.arg("ssid").c_str());
+        ok();
+    });
+    server_.on("/api/forget-all", HTTP_POST, [this] {
+        p_.log.line("Web: forget all networks");
+        p_.wifi.forget_all();
+        ok();
+    });
+    server_.on("/api/bookmark", HTTP_POST, [this] { post_bookmark(); });
+    server_.on("/api/bookmark/delete", HTTP_POST, [this] {
+        p_.bookmarks.remove(server_.arg("name").c_str());
+        ok();
+    });
+    server_.on("/api/tz", HTTP_POST, [this] { post_timezone(); });
+    server_.on("/api/led", HTTP_POST, [this] {
+        p_.led.set(static_cast<std::uint8_t>(server_.arg("b").toInt()), server_.arg("a") == "1");
+        ok();
+    });
+    server_.on("/api/reboot", HTTP_POST, [this] {
+        p_.log.line("Web: restart");
+        restart_at_ = (millis() + 500) | 1;
+        ok();
+    });
+    server_.on("/api/factory", HTTP_POST, [this] {
+        p_.log.line("Web: factory reset");
+        Preferences prefs;
+        if (prefs.begin(kPrefs, false)) {
+            prefs.clear();
+            prefs.end();
+        }
+        restart_at_ = (millis() + 500) | 1;
+        ok();
+    });
+    server_.on("/log", HTTP_GET, [this] {
+        server_.sendHeader("Location", "/#naplo");
+        server_.send(302);
+    });
+    server_.onNotFound([this] {
+        if (!captive()) {
+            server_.send(404, "text/plain; charset=utf-8", "Nincs ilyen oldal");
+        }
+    });
     server_.begin();
     xTaskCreatePinnedToCore(task_entry, "tvcnet-web", 8192, this, 1, nullptr, 0);
 }
 
-void WebUi::task_entry(void* self) {
+void WebUi::task_entry(void* self) { static_cast<WebUi*>(self)->task(); }
+
+void WebUi::task() {
+    const IPAddress ap_ip(WifiManager::kApIp[0], WifiManager::kApIp[1], WifiManager::kApIp[2], WifiManager::kApIp[3]);
     for (;;) {
-        static_cast<WebUi*>(self)->server_.handleClient();
+        const bool ap = p_.wifi.ap_active();
+        if (ap && !dns_on_) {
+            dns_.setErrorReplyCode(DNSReplyCode::NoError);
+            dns_on_ = dns_.start(53, "*", ap_ip);
+        } else if (!ap && dns_on_) {
+            dns_.stop();
+            dns_on_ = false;
+        }
+        if (dns_on_) {
+            dns_.processNextRequest();
+        }
+        server_.handleClient();
+        if (restart_at_ && static_cast<std::int32_t>(millis() - restart_at_) >= 0) {
+            ESP.restart();
+        }
         delay(2);
     }
 }
 
-void WebUi::status_page() {
-    const std::uint64_t seconds = esp_timer_get_time() / 1000000;
-    char uptime[32];
-    std::snprintf(uptime, sizeof uptime, "%u:%02u:%02u", static_cast<unsigned>(seconds / 3600),
-                  static_cast<unsigned>(seconds / 60 % 60), static_cast<unsigned>(seconds % 60));
-    const bool connected = WiFi.status() == WL_CONNECTED;
-    const tvcnet::ModemStats stats = modem_.stats();
-    const std::uint8_t speed = modem_.speed();
-    char mode[48];
-    std::snprintf(mode, sizeof mode, "%u (%u baud, T = %u &micro;s)", static_cast<unsigned>(speed),
-                  static_cast<unsigned>(tvcnet::kSpeedModes[speed].baud),
-                  static_cast<unsigned>(tvcnet::kSpeedModes[speed].t_us));
-
-    std::string html(kHead);
-    html += "<meta http-equiv=\"refresh\" content=\"2\"><table>";
-    row(html, "Fordítva", __DATE__ " " __TIME__);
-    row(html, "Protokoll", number(tvcnet::kProtocolVersion));
-    row(html, "Üzemidő", uptime);
-    row(html, "WiFi", connected ? escape(WiFi.SSID()) + ", " + std::to_string(WiFi.RSSI()) + " dBm" : "nincs");
-    row(html, "IP", connected ? WiFi.localIP().toString().c_str() : "-");
-    row(html, "Utolsó kérés módja", mode);
-    row(html, "Skew", std::to_string(line_.skew()) + " &micro;s");
-    row(html, "Kérések", number(stats.requests));
-    row(html, "Ismétlések", number(stats.repeats));
-    row(html, "Rossz keretek", number(stats.bad_frames));
-    row(html, "Kereten kívüli bájtok", number(stats.skipped));
-    row(html, "Szabad heap", number(ESP.getFreeHeap()));
-    html += "</table></body></html>";
-    server_.send(200, "text/html; charset=utf-8", html.c_str());
+// On the setup network every foreign host goes to the page: that is what makes phones open it
+bool WebUi::captive() {
+    if (!p_.wifi.ap_active()) {
+        return false;
+    }
+    const String host = server_.hostHeader();
+    if (host == "10.0.0.1" || host.startsWith(kHostname) || host == WiFi.localIP().toString()) {
+        return false;
+    }
+    server_.sendHeader("Location", "http://10.0.0.1/");
+    server_.send(302, "text/plain", "");
+    return true;
 }
 
-void WebUi::log_page() {
-    std::string html(kHead);
-    html += kLogBody;
-    server_.send(200, "text/html; charset=utf-8", html.c_str());
+void WebUi::page() {
+    if (captive()) {
+        return;
+    }
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send_P(200, "text/html; charset=utf-8", reinterpret_cast<const char*>(kWebPageGz), sizeof kWebPageGz);
+}
+
+void WebUi::send_json(const std::string& text) {
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(200, "application/json", text.c_str());
+}
+
+void WebUi::status() {
+    const WifiManager::Snapshot w = p_.wifi.snapshot();
+    const tvcnet::ModemStats stats = p_.modem.stats();
+    const std::uint8_t speed = p_.modem.speed();
+    const std::uint64_t now_us = esp_timer_get_time();
+    const std::uint64_t last_us = p_.last_request_us.load();
+    const esp_partition_t* part = esp_ota_get_running_partition();
+
+    std::string scan;
+    for (const WifiManager::ScanEntry& e : w.scan) {
+        scan += (scan.empty() ? "{" : ",{") + field("s", json(e.ssid)) + "," + field("r", e.rssi) + "," +
+                field("c", e.channel) + "," + field("o", e.open ? 1 : 0) + "}";
+    }
+    std::string saved, history;
+    for (const std::string& s : w.saved) {
+        saved += (saved.empty() ? "" : ",") + json(s);
+    }
+    for (const std::int8_t h : w.history) {
+        history += (history.empty() ? "" : ",") + std::to_string(h);
+    }
+    std::string marks;
+    for (const Bookmark& b : p_.bookmarks.list()) {
+        marks += (marks.empty() ? "{" : ",{") + field("n", json(b.name)) + "," + field("t", b.tcp ? 1 : 0) + "," +
+                 field("u", json(b.target)) + "}";
+    }
+    std::string zones;
+    for (const TimeZone& z : kZones) {
+        zones += (zones.empty() ? "" : ",") + json(z.name);
+    }
+    char clock[24] = "";
+    std::tm tm{};
+    if (getLocalTime(&tm, 0) && tm.tm_year >= 125) {
+        std::strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", &tm);
+    }
+
+    std::string out = "{";
+    out += field("v", json(TVCNET_VERSION)) + "," + field("build", json(__DATE__ " " __TIME__)) + "," +
+           field("proto", tvcnet::kProtocolVersion) + "," + field("up", static_cast<long long>(now_us / 1000000)) +
+           "," + field("heap", ESP.getFreeHeap()) + "," + field("part", json(part ? part->label : "?")) + "," +
+           field("app", ESP.getSketchSize()) + "," + field("appmax", part ? static_cast<long long>(part->size) : 0);
+    out += ",\"net\":{" + field("ok", w.connected ? 1 : 0) + "," + field("ssid", json(w.ssid)) + "," +
+           field("rssi", w.rssi) + "," + field("ch", w.channel) + "," + field("ip", json(w.ip)) + "," +
+           field("ap", w.ap ? 1 : 0) + "," + field("apn", w.ap_clients) + "," + field("apstop", w.ap_stop_s) + "," +
+           field("saved", "[" + saved + "]") + "," + field("scanning", w.scanning ? 1 : 0) + "," +
+           field("scan", "[" + scan + "]") + "," + field("join", static_cast<int>(w.join)) + "," +
+           field("jssid", json(w.join_ssid)) + "," + field("hist", "[" + history + "]") + "}";
+    out += ",\"modem\":{" + field("mode", speed) + "," + field("baud", tvcnet::kSpeedModes[speed].baud) + "," +
+           field("t", tvcnet::kSpeedModes[speed].t_us) + "," + field("skew", p_.line.skew()) + "," +
+           field("req", stats.requests) + "," + field("rep", stats.repeats) + "," + field("bad", stats.bad_frames) +
+           "," + field("skip", stats.skipped) + "," +
+           field("last", last_us ? static_cast<long long>((now_us - last_us) / 1000000) : -1) + "," +
+           field("job", json(p_.network.describe())) + "}";
+    out += "," + field("time", json(clock)) + "," + field("tz", json(tz_)) + "," + field("tzs", "[" + zones + "]") +
+           "," + field("bm", "[" + marks + "]") + ",\"led\":{" + field("b", p_.led.level()) + "," +
+           field("a", p_.led.activity() ? 1 : 0) + "}}";
+    send_json(out);
+}
+
+void WebUi::post_join() {
+    const String ssid = server_.arg("ssid"), pass = server_.arg("pass");
+    if (!p_.wifi.join(ssid.c_str(), pass.c_str())) {
+        server_.send(400, "text/plain; charset=utf-8", "A név 1-32 karakter, a jelszó üres vagy 8-64 karakter lehet.");
+        return;
+    }
+    p_.log.line(("Web: join " + std::string(ssid.c_str())).c_str());
+    ok();
+}
+
+void WebUi::post_bookmark() {
+    const std::string error = p_.bookmarks.put(server_.arg("name").c_str(), server_.arg("kind") == "TERM",
+                                               server_.arg("target").c_str());
+    if (!error.empty()) {
+        server_.send(400, "text/plain; charset=utf-8", error.c_str());
+        return;
+    }
+    ok();
+}
+
+void WebUi::post_timezone() {
+    tz_ = zone(server_.arg("tz").c_str()).name;
+    setenv("TZ", zone(tz_).posix, 1);
+    tzset();
+    Preferences prefs;
+    if (prefs.begin(kPrefs, false)) {
+        prefs.putString("tz", tz_.c_str());
+        prefs.end();
+    }
+    ok();
 }
