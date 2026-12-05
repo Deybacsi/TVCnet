@@ -12,7 +12,7 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali mag
 
 - A `.CAS` fájlok betölthetők (`LOAD "PING"`, utána `RUN`); a `.bas` fájlok ugyanezek szövegként, begépeléshez.
 - **Sebesség:** a 4. sor (`4 POKE Y,0`) adja meg: 0 (2400 baud, T = 250 µs, a régi protokoll), 1 (kb. 3-szor gyorsabb) vagy 2 (kb. 6-szor gyorsabb). Hogy a gépeden melyik megy biztosan, a `BENCH` 5-ös pontja mutatja meg. Leírás: [PROTOKOLL.md](../../PROTOKOLL.md#sebességmódok).
-- 1.2-es és 2.x-es ROM-mal is mennek; freeTVC-ben (2.2, a `PING` 1.2-vel is) kipróbálva. Valódi TVC-n a TVCnet-tel a `PING`, a `WIFI`, a `GET` (HTTP) és a `TERM` is működik. A `BENCH` freeTVC-ben (2.2 és 1.2) és valódi TVC-n is fut (eredmények: lent).
+- 1.2-es és 2.x-es ROM-mal is mennek; freeTVC-ben (2.2, a `PING` 1.2-vel is) kipróbálva. A `BENCH` freeTVC-ben 1.2-vel is fut.
 
 ## Hogyan működik
 

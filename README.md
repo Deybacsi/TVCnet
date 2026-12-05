@@ -24,9 +24,8 @@ Youtube videó egy kis BBS-ezésről a [term.bas](tvc/basic/term.bas) segítség
 
 ## Állapot
 
-- **Valódi TVC-n tesztelve**: a `PING`, `ECHO`, `WIFI`, a `GET` HTTP-n, és a `TERM` (TCP kapcsolat Hayes AT parancsokkal). 
 - A protokoll, a firmware közös része és a TVC programok a [freeTVC](https://github.com/LaM3rzLG/FreeTVC) emulátorban is működnek.
-- A 2400 baud egyelőre **csak egy teszt**. Gyorsabbat még egyelőre nem próbáltam, ezért a sebesség lehet nagyobb is. Az elméleti maximum kb 11 000 - 16 000 baud.
+- Három sebességmód van: 2400 baud, kb. 9400 és kb. 18 000 baud (a TVC felé T = 250, 100 és 50 µs). Leírás: [PROTOKOLL.md](PROTOKOLL.md#sebességmódok).
 - A HTTPS egyelőre tanúsítvány-ellenőrzés nélkül működik.
 - Az egész projekt "működő prototípus" állapotban van. Rengeteg minden javítható és továbbfejleszthető még rajta. Az alapfunkciók működnek, és tesztelve vannak.
 
