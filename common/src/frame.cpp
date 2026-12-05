@@ -42,6 +42,8 @@ bool FrameReceiver::feed(std::uint8_t byte, std::uint64_t now_us) {
         if (byte == sync_) {
             data_.clear();
             state_ = State::Len;
+        } else {
+            ++skipped_;
         }
         return false;
     case State::Len:

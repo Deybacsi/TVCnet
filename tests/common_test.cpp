@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Host tests of the shared code: frames, line code, modem commands and the Hayes modem with a fake network.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
+#include "tvcnet/bench.hpp"
 #include "tvcnet/codes.hpp"
 #include "tvcnet/frame.hpp"
 #include "tvcnet/hayes.hpp"
 #include "tvcnet/line_code.hpp"
 #include "tvcnet/modem.hpp"
+#include "tvcnet/speed.hpp"
 
 using namespace tvcnet;
 
@@ -36,6 +39,8 @@ struct FakeOut final : LineOut {
         ++sends;
     }
     bool sending() const override { return false; }
+    int skew = 0;
+    void set_skew(int us) override { skew = us; }
 };
 
 struct FakeNet final : Network {
@@ -411,7 +416,175 @@ void test_modem_tcp() {
     CHECK(reply[1] == status::kNone);
 }
 
+std::string text_of(const std::vector<std::uint8_t>& reply) {
+    return reply.size() > 3 ? std::string(reply.begin() + 2, reply.end() - 1) : std::string();
+}
+
+// The TVC's side of WAVE: skip 16 edges, sample `count` times every `sample_ns`, run lengths as bench.asm makes them
+bench::Capture sample_wave(const std::vector<std::uint32_t>& halves, double sample_ns, std::size_t count) {
+    std::vector<double> edges{0};
+    for (const std::uint32_t half : halves) {
+        edges.push_back(edges.back() + half * 1000.0);
+    }
+    const auto level = [&](double ns) {
+        const auto passed = std::upper_bound(edges.begin(), edges.end(), ns) - edges.begin();
+        return (passed & 1) != 0;
+    };
+    bench::Capture capture;
+    const double start = edges[16] + 3000;
+    bool current = level(start);
+    capture.first_high = current;
+    unsigned run = 0;
+    for (std::size_t k = 0; k < count; ++k) {
+        const bool now = level(start + k * sample_ns);
+        if (now != current) {
+            capture.runs.push_back(static_cast<std::uint8_t>(run));
+            current = now;
+            run = 1;
+        } else if (run < 255) {
+            ++run;
+        }
+    }
+    return capture;
+}
+
+void test_bench() {
+    // Motor line edges every 3120 T at 3.125 MHz, the high levels 0.2 us longer
+    std::vector<bench::Edge> edges;
+    std::uint64_t ns = 5000000;
+    for (int i = 0; i < 101; ++i) {
+        const bool high = (i & 1) == 0;
+        edges.push_back({ns, high});
+        ns += high ? 998600 : 998200;
+    }
+    const bench::CalibResult cal = bench::calib(edges, 3120);
+    CHECK(cal.edges == 101 && cal.mean_ns > 998399 && cal.mean_ns < 998401);
+    CHECK(cal.high_ns > 998599 && cal.high_ns < 998601 && cal.min_ns > 998199 && cal.max_ns < 998601);
+    CHECK(cal.tcycle_ns > 319.99 && cal.tcycle_ns < 320.01);
+    CHECK(bench::calib_report(cal, 3120).find("Orajel: 3.1250 MHz") != std::string::npos);
+
+    FakeOut out;
+    Modem modem(out, nullptr);
+    std::uint64_t now = 0;
+    for (const std::uint8_t byte : request(cmd::kCalib, std::string("\x65\x00\x30\x0C", 4))) {
+        modem.on_byte(byte, now += 4167);
+    }
+    modem.on_motor_edge(now * 1000, false);  // the reply is not out yet: not counted
+    modem.poll(now);
+    auto reply = decode_line(modem.config().line, out.sent, kSyncToTvc);
+    CHECK(reply[1] == status::kOk && modem.capturing());
+    modem.poll(now += 1000);
+    for (const bench::Edge& edge : edges) {
+        modem.on_motor_edge(now * 1000 + edge.ns, edge.high);
+    }
+    CHECK(!modem.capturing());
+    for (const std::uint8_t byte : request(kToggleBit | cmd::kReport)) {  // ignored while capturing, read now
+        modem.on_byte(byte, now += 4167);
+    }
+    modem.poll(now);
+    reply = decode_line(modem.config().line, out.sent, kSyncToTvc);
+    CHECK(text_of(reply).find("El: 101") == 0 && text_of(reply).find("3.1250 MHz") != std::string::npos);
+
+    // No edges: the capture gives up
+    reply = ask(modem, out, now, request(cmd::kCalib, std::string("\x10\x00\x00\x00", 4)));
+    modem.poll(now += 1000);
+    modem.poll(now += 3000001);
+    CHECK(!modem.capturing());
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kReport));
+    CHECK(text_of(reply).find("Csak 0 el") == 0);
+    reply = ask(modem, out, now, request(cmd::kCalib, std::string("\x01\x00\x00\x00", 4)));
+    CHECK(reply[1] == status::kErrParam && !modem.capturing());
+
+    // WAVE: the reply, then the wave
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kWave, std::string("\x64\x00\x01\x00", 4)));
+    CHECK(reply[1] == (kToggleBit | status::kOk) && out.sends == 6);
+    modem.poll(now += 100);
+    CHECK(out.sends == 7 && out.start == now + 10000 && out.sent.size() > 200);
+    CHECK(out.sent[0] == 100 && out.sent[1] == 100 && out.sent[2] == 200 && out.sent[3] == 200 && out.sent[4] == 100);
+    const std::vector<std::uint32_t> wave = out.sent;
+
+    // The TVC samples at 5.2 us (not the expected 5.12), sends the runs in two parts
+    const bench::Capture capture = sample_wave(wave, 5200, 4096);
+    CHECK(capture.runs.size() > 100);
+    std::string part1(reinterpret_cast<const char*>(capture.runs.data()), 60);
+    std::string part2(reinterpret_cast<const char*>(capture.runs.data()) + 60, capture.runs.size() - 60);
+    const char level = capture.first_high ? 0x20 : 0;
+    reply = ask(modem, out, now, request(cmd::kRuns, std::string("\x00\x00", 2) + level + part1));
+    CHECK(reply[1] == status::kOk);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kRuns, std::string("\x3C\x00", 2) + level + part2));
+    CHECK(reply[1] == (kToggleBit | status::kOk));
+    const bench::WaveResult result = bench::wave(100, bench::kPatternMixed, {capture}, 5120);
+    CHECK(result.errors == 0 && result.order == 0 && result.self_calibrated);
+    CHECK(result.sample_ns > 5190 && result.sample_ns < 5210);
+    CHECK(result.shorts.min_us > 94 && result.shorts.max_us < 106 && result.longs.min_us > 194);
+    CHECK(result.shorts.high_n > 10 && result.shorts.low_n > 10);
+    reply = ask(modem, out, now, request(cmd::kReport));
+    const std::string line = text_of(reply);
+    CHECK(line.rfind("100 ", 0) == 0 && line.size() < 32 && line.substr(line.size() - 4) == " 0\r\n");
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kReport, std::string(1, '\x01')));
+    CHECK(text_of(reply).find("T=100us minta 5.2") == 0);
+
+    // A lost edge shows as an error
+    bench::Capture broken = capture;
+    broken.runs[10] = static_cast<std::uint8_t>(broken.runs[10] + broken.runs[11] + broken.runs[12]);
+    broken.runs.erase(broken.runs.begin() + 11, broken.runs.begin() + 13);
+    const bench::WaveResult bad = bench::wave(100, bench::kPatternMixed, {broken}, 5200);
+    CHECK(bad.errors + bad.order > 0);
+}
+
 }  // namespace
+
+void test_speed() {
+    // A5h after a quiet line at the TVC's three bit times; the first low pulse is the start bit
+    for (std::uint8_t mode = 0; mode < kSpeedCount; ++mode) {
+        const double bit_us = mode == 0 ? 1309 / 3.125 : (mode == 1 ? 333 : 173) / 3.125;
+        SpeedDetector detector;
+        std::uint64_t t = 100000;
+        CHECK(detector.edge(t, false) == -1);
+        CHECK(detector.edge(t + static_cast<std::uint64_t>(bit_us), true) == mode);
+        CHECK(detector.edge(t + static_cast<std::uint64_t>(2 * bit_us), false) == -1);
+        CHECK(detector.edge(t + static_cast<std::uint64_t>(3 * bit_us), true) == -1);  // not after a quiet line
+        CHECK(!detector.idle(t + 4000) && detector.idle(t + 3 * bit_us + kRequestIdleUs));
+    }
+    CHECK(speed_from_pulse_us(55) == 2 && speed_from_pulse_us(101) == 1 && speed_from_pulse_us(413) == 0);
+
+    FakeOut out;
+    Modem modem(out, nullptr);
+    std::uint64_t now = 0;
+    for (std::uint8_t mode = 0; mode < kSpeedCount; ++mode) {
+        modem.set_speed(mode);
+        const auto reply = ask(modem, out, now, request(mode & 1 ? kToggleBit | cmd::kPing : cmd::kPing));
+        CHECK(reply.size() == 4 && reply[2] == kProtocolVersion);
+        CHECK(out.sent.front() == kSpeedModes[mode].t_us);
+        std::uint32_t preamble = 0;
+        for (std::size_t i = 0; i < kSpeedModes[mode].preamble; ++i) {
+            preamble += out.sent[i];
+        }
+        CHECK(preamble == (mode == 0 ? 8000 : 16000));
+    }
+    auto reply = ask(modem, out, now, request(cmd::kSkew, "\x84"));
+    CHECK(reply[1] == status::kOk && out.skew == 4);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kSkew, "\x7C"));
+    CHECK(reply[1] == (kToggleBit | status::kOk) && out.skew == -4);
+    reply = ask(modem, out, now, request(cmd::kSkew, "\x50"));
+    CHECK(reply[1] == status::kErrParam && out.skew == -4);
+    modem.reset();
+    CHECK(out.skew == 0);
+
+    // A retry's first A5h read whole at the fast speed must not swallow the next request
+    now += 1000000;
+    modem.on_byte(kSyncFromTvc, now);
+    modem.on_byte(kSyncFromTvc, now + 100);
+    const std::uint32_t bad = modem.stats().bad_frames;
+    modem.on_request_start(now + 20000);
+    CHECK(modem.stats().bad_frames == bad + 1);
+    now += 20000;
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kPing));
+    CHECK(reply.size() == 4 && reply[2] == kProtocolVersion);
+    modem.on_byte(kSyncFromTvc, now + 10);
+    modem.on_request_start(now + 5);
+    CHECK(modem.stats().bad_frames == bad + 1);
+}
 
 int main() {
     test_line_code();
@@ -423,6 +596,8 @@ int main() {
     test_hayes_full_queue();
     test_hayes_fetch();
     test_modem_tcp();
+    test_bench();
+    test_speed();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return EXIT_FAILURE;

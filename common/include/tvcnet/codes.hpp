@@ -27,6 +27,12 @@ inline constexpr std::uint8_t kClose = 0x12;
 inline constexpr std::uint8_t kOpen = 0x20;
 inline constexpr std::uint8_t kSend = 0x21;
 inline constexpr std::uint8_t kTerm = 0x30;
+// Measurements (bench.hpp)
+inline constexpr std::uint8_t kCalib = 0x70;
+inline constexpr std::uint8_t kWave = 0x71;
+inline constexpr std::uint8_t kRuns = 0x72;
+inline constexpr std::uint8_t kReport = 0x73;
+inline constexpr std::uint8_t kSkew = 0x74;
 }  // namespace cmd
 
 namespace status {

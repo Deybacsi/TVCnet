@@ -18,6 +18,8 @@ public:
     // every entry. A call while still sending replaces nothing; the caller waits for !sending().
     virtual void send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t start_us) = 0;
     virtual bool sending() const = 0;
+    // Lengthens the half-periods spent high by `us` and shortens the low ones (precompensation; 0: none).
+    virtual void set_skew(int us) { (void)us; }
 };
 
 // WiFi and the one network job (an HTTP GET or a TCP connection). Calls come from the modem and must not block.

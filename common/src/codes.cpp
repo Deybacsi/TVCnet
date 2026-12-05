@@ -15,6 +15,11 @@ const char* command_name(std::uint8_t code) {
     case cmd::kOpen: return "OPEN";
     case cmd::kSend: return "SEND";
     case cmd::kTerm: return "TERM";
+    case cmd::kCalib: return "CALIB";
+    case cmd::kWave: return "WAVE";
+    case cmd::kRuns: return "RUNS";
+    case cmd::kReport: return "REPORT";
+    case cmd::kSkew: return "SKEW";
     default: return "?";
     }
 }

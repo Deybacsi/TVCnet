@@ -30,6 +30,16 @@ public:
     const std::vector<std::uint8_t>& data() const { return data_; }
     // Frames dropped for a bad checksum or a gap since construction
     std::uint32_t bad_frames() const { return bad_frames_; }
+    // Bytes skipped while waiting for SYNC since construction
+    std::uint32_t skipped() const { return skipped_; }
+    // A frame is half-received; its last byte came at last_us()
+    bool busy() const { return state_ != State::Sync; }
+    std::uint64_t last_us() const { return last_us_; }
+    // Drops the half-received frame as a bad one
+    void drop() {
+        ++bad_frames_;
+        reset();
+    }
 
 private:
     enum class State { Sync, Len, Ctrl, Data, Chk };
@@ -41,6 +51,7 @@ private:
     std::vector<std::uint8_t> data_;
     std::uint64_t last_us_ = 0;
     std::uint32_t bad_frames_ = 0;
+    std::uint32_t skipped_ = 0;
 };
 
 }  // namespace tvcnet

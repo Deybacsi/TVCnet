@@ -4,6 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 project(tvcnet LANGUAGES CXX)
 
 add_library(tvcnet_common STATIC
+    common/src/bench.cpp
     common/src/codes.cpp
     common/src/frame.cpp
     common/src/hayes.cpp

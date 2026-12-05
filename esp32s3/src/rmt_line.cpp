@@ -3,6 +3,8 @@
 
 #include <esp_timer.h>
 
+#include <algorithm>
+
 namespace {
 
 constexpr std::uint32_t kTickHz = 1000000;      // 1 RMT tick = 1 us
@@ -25,12 +27,16 @@ void RmtLine::send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t 
     symbols_.clear();
     symbols_.reserve((halfperiods.size() + 1) / 2);
     bool level = !level_;
+    const auto length = [this](std::uint32_t half, bool high) {
+        const long us = static_cast<long>(half) + (high ? skew_ : -skew_);
+        return static_cast<std::uint32_t>(std::clamp<long>(us, 1, kMaxDuration));
+    };
     for (std::size_t i = 0; i < halfperiods.size(); i += 2) {
         rmt_data_t symbol{};
-        symbol.duration0 = std::min(halfperiods[i], kMaxDuration);
+        symbol.duration0 = length(halfperiods[i], level);
         symbol.level0 = level;
         if (i + 1 < halfperiods.size()) {
-            symbol.duration1 = std::min(halfperiods[i + 1], kMaxDuration);
+            symbol.duration1 = length(halfperiods[i + 1], !level);
             symbol.level1 = !level;
         } else {
             symbol.duration1 = 0;
@@ -43,6 +49,9 @@ void RmtLine::send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t 
     rmtSetEOT(pin_, level_ ? HIGH : LOW);
     while (static_cast<std::uint64_t>(esp_timer_get_time()) < start_us) {
     }
+    started_us_ = esp_timer_get_time();
+    halves_ = halfperiods.size();
+    first_half_ = halfperiods.front();
     rmtWriteAsync(pin_, symbols_.data(), symbols_.size());
 }
 

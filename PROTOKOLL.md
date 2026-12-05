@@ -27,7 +27,7 @@ A TVC szoftverből billenti a motorbitet, mint egy UART adó:
 
 | Beállítás | Érték |
 |---|---|
-| sebesség | 2400 baud: egy bit 417 µs, 3,125 MHz-en 1302 órajel |
+| sebesség | 2400 baud: egy bit 417 µs, 3,125 MHz-en 1302 órajel (0-s mód; a gyorsabbak: [Sebességmódok](#sebességmódok)) |
 | formátum | 8N1: start bit, 8 adatbit (LSB először), stop bit |
 | bit | `OUT (05h)` b7 (bal oldali aljzat, hátulról nézve; CH12) vagy b6 (jobb oldali aljzat; CH13) |
 
@@ -45,7 +45,7 @@ A magnó bemenet egy kondenzátoron át jut a TVC-be, ezért egy tartós szint (
 
 | Két él közötti idő | Bit |
 |---|---|
-| T = 250 µs (3,125 MHz-en 781 órajel) | 1 |
+| T = 250 µs (3,125 MHz-en 781 órajel; 0-s mód) | 1 |
 | 2T = 500 µs | 0 |
 
 - A határ 1,5T: ami ennél rövidebb, az 1, ami hosszabb, az 0.
@@ -56,14 +56,36 @@ Példa: a 6Ah byte bitjei b0-tól b7-ig 0, 1, 0, 1, 0, 1, 1, 0. A vonalon ez íg
 
 Egy válasz a vonalon:
 
-1. **Előtag:** 32 darab 1-es bit (rövid félperiódusok). Ebből a TVC megmérheti T-t. A `tvcnet.inc` ehelyett fix küszöbbel dolgozik, ami 3,125 MHz-re van kiszámolva.
+1. **Előtag:** 1-es bitek (rövid félperiódusok): 0-s módban 8 ms (32 darab), a gyors módokban 16 ms. Ebből a TVC megmérheti T-t. A `tvcnet.inc` ehelyett fix küszöbbel dolgozik, ami 3,125 MHz-re van kiszámolva.
 2. **Szinkron:** a TVC a beérkező biteket egy regiszterbe lépteti, amíg ki nem jön a 6Ah jelölő byte.
 3. **A keret többi byte-ja** ezután szünet nélkül jön, 8 bitenként egy byte.
 4. **Lezárás:** egy záró él (hogy az utolsó bitnek is legyen vége), néhány 1-es bit, aztán a vonal megáll.
 
-- Átlagosan kb. 330 byte/s jön át; a ROM kazettás sebessége kb. 266 byte/s.
+Az előtag (32 × 250 µs = 8 ms) alatt a bemenet csatolókondenzátora is beáll. Szünet után kb. ennyi kell neki, addig az élek ±30-40 µs-ot csúsznak (valódi TVC-n mérve, [tvc/basic/README.md](tvc/basic/README.md)).
+
+- Átlagosan kb. 330 byte/s jön át (0-s mód); a ROM kazettás sebessége kb. 266 byte/s.
 - Egy teljes, 255 adatbyte-os keret legrosszabb esetben kb. 1 s.
 - Ha a kérés után rövid időn belül (pl. 50 ms) nem jön él, nem jön válasz: küldd újra a kérést.
+
+## Sebességmódok
+
+A TVC három sebesség közül választhat. A TVCnet a kérés első impulzusából ismeri fel, melyiket használja, és ugyanabban válaszol. Beállítást nem tárol, így a két fél nem csúszhat el egymástól.
+
+| Mód | TVC -> TVCnet | TVCnet -> TVC | Előtag | 10 `ECHO` 255 byte-tal, oda-vissza (freeTVC) |
+|---|---|---|---|---|
+| 0 | 2400 baud | T = 250 µs | 32 félperiódus | 18,9 s |
+| 1 | 9384 baud (333 órajel bitenként) | T = 100 µs | 160 félperiódus | 6,2 s |
+| 2 | 18 064 baud (173 órajel bitenként) | T = 50 µs | 320 félperiódus | 3,3 s |
+
+- Valódi TVC-n 10 `ECHO` 254 byte-tal: 19,4 s, 6,6 s és 3,7 s, mindhárom mód hibátlan, ismétlés nélkül.
+- A 0-s mód az eredeti protokoll: a régi TVC programok változtatás nélkül működnek.
+- Az előtag 0-s módban 8 ms, az 1-es és a 2-es módban 16 ms. A gyors félperiódusok egy része hosszú csend után nem billenti át a bemenetet, amíg a csatolókondenzátor be nem áll (valódi TVC-n így veszett el a válasz eleje). A `tvcnet.inc` vevője ezért a 6Ah jelölő előtt elvesztett él után nem adja fel, hanem újra élt keres (legfeljebb 256-szor).
+- **A mód felismerése:** a TVCnet a motor vonal első lefutó élét legalább 5 ms csend után egy kérés kezdetének veszi. A kérés A5h-val kezdődik, ennek az első adatbitje 1-es, így az első alacsony impulzus pontosan a start bit: kb. 417, 105 vagy 53 µs. A határok: 78 és 250 µs.
+- **Két A5h:** az 1-es és a 2-es módban a TVCnet az első impulzus végén állítja át az UART-ját, és ezt az A5h-t elveszíti. Ezért a TVC ilyenkor előbb egy külön A5h-t küld, utána legalább 4 bitnyi szünetet tart, és csak ezután jön a keret a saját A5h-jával.
+- 5 ms csend után a TVCnet UART-ja visszaáll 2400 baudra.
+- **Ismétlés előtt csend:** a `tn_cmd` egy sikertelen próba után megvárja, hogy a bemeneten 10 ms-ig ne legyen él, és csak utána küld újra. Így a TVCnet már befejezte a válaszát, és az ismétlést új kérésként ismeri fel. Ha mégis túl korán jön, az első A5h-t a TVCnet a gyors sebességen épen veszi, és a második A5h-t hossznak hinné; ezért egy új kérés kezdetén (első él 5 ms csend után) eldobja a félig vett keretet.
+- A `tvcnet.inc`-ben a `tn_speed` byte (0, 1 vagy 2) adja meg a módot; a BASIC példákban a 4. sor.
+- Hogy egy gépen melyik mód megy biztosan, a `BENCH` 5-ös pontja mutatja meg ([tvc/basic/README.md](tvc/basic/README.md)).
 
 ## Keret
 
@@ -118,6 +140,7 @@ A TVC teendője:
 | 20h | `OPEN` | `host:port` | `OK` (elindítva) / hiba |
 | 21h | `SEND` | adat | `OK` / `NONE` / `BUSY` / hiba |
 | 30h | `TERM` | a begépelt byte-ok (lehet üres) | `OK` / `BUSY` / `DATA` + a kiírandó byte-ok |
+| 70h-74h | `CALIB`, `WAVE`, `RUNS`, `REPORT`, `SKEW` | mérés, lásd [Mérés](#mérés) | |
 
 A szöveges paraméterek (URL, `host:port`, `SSID,jelszó`) sima ASCII byte-ok, lezáró byte nélkül: a hosszukat a LEN adja meg.
 
@@ -211,6 +234,25 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 - Online módban a begépelt byte nem vész el, ha a TVCnet küldési sora tele van: vár, és sorrendben megy ki a következő `TERM`-ekkel.
 - A Telnet vezérlő byte-okat (FFh ...) a TVCnet nem dolgozza fel, azokat a TVC program kapja.
 - A `+++` előtti és utáni csendet a TVCnet a TVC-ből jövő adaton méri; az üres `TERM` lekérdezések nem számítanak bele.
+
+## Mérés
+
+Öt tesztparancs a vonalak sebességének kimérésére. A `tvc/basic/` `BENCH` programja használja őket, és az eredményt a TVC képernyőjére írja ki, így az ESP soros naplója nem kell hozzá. Leírás: [tvc/basic/README.md](tvc/basic/README.md).
+
+| Kód | Parancs | DATA | Mit csinál |
+|---|---|---|---|
+| 70h | `CALIB` | élek száma (2 byte), a TVC órajelciklusai két él között (2 byte, 0: nem ismert) | `OK` után a TVCnet a motor vonal éleit méri a CPU ciklusszámlálójával, amíg meg nem jön ennyi él, vagy 3 s-ig nem jön az első, vagy 200 ms-ig a következő. Közben a vonalon jövő byte-okat eldobja. |
+| 71h | `WAVE` | T µs-ban (2 byte, 10-400), minta (1 byte: 0 = T, T, T, ...; 1 = T, T, 2T, 2T, ...), jelző (1 byte, b0: az előző mérésekhez adja) | `OK` után 10 ms-mal kb. 30 ms + 80T hosszú tesztjelet ad a magnó bemenetre |
+| 72h | `RUNS` | a sorszám (2 byte), a 0. futás szintje (1 byte: 0 alacsony, más magas), futáshosszok mintában (1 byte-onként, 255 = legalább 255) | a TVC által mintavételezett tesztjel futáshosszai, darabokban |
+| 73h | `REPORT` | - vagy 1 byte: 1 = részletes | `OK` + a legutóbbi mérés szövegként (CR LF sorvégekkel, legfeljebb 31 karakteres sorok) |
+| 74h | `SKEW` | µs + 128 (1 byte, 88-168) | `OK`, és ettől kezdve a TVCnet a kimenetén magas félperiódusokat ennyivel hosszabbra, az alacsonyakat ennyivel rövidebbre adja, a következő `SKEW`-ig vagy újraindulásig. Az előtorzítás irányának és nagyságának kimérésére való. |
+
+- A `CALIB` órajelet számol, ha a TVC megadta, hány órajelciklus telik el két él között. Különben a medián élközt és a belőle számolt baudot írja ki.
+- A `WAVE` után a TVC az első éltől 10 ms-ot vár (közben beáll a bemenet), utána 4096-szor olvassa a 59h portot (`INI`, 16 T), és a futáshosszokat küldi el `RUNS`-szal. A TVCnet a futásokat T és 2T csoportba sorolja (határ: 1,5T), és megszámolja a hibákat:
+  - 0,5T alatti vagy 2,5T feletti futás;
+  - a T, T, 2T, 2T sorrend megsérülése.
+- A mintavétel idejét a TVCnet magából a tesztjelből számolja: a futások összege mintában a lejátszott idő.
+- A valódi TVC-n mért értékek: [tvc/basic/README.md](tvc/basic/README.md).
 
 ## Állapotkódok
 

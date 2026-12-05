@@ -30,6 +30,7 @@ constexpr const char* kPrefs = "tvcnet";
 
 void EspNetwork::begin() {
     mutex_ = xSemaphoreCreateMutex();
+    WiFi.setHostname("tvcnet");  // before WiFi.mode(): the DHCP name
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     Preferences prefs;

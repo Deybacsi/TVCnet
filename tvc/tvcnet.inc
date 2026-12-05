@@ -1,18 +1,18 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
-; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in the left tape socket seen from the back (CH12, 05h b7), 2400 baud, T = 250 us.
-; Interrupts must be off while tn_cmd runs (the timing is counted in loops at 3.125 MHz).
+; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in the left tape socket seen from the back (CH12, 05h b7).
+; tn_speed picks the line speed: 0 = 2400 baud / T = 250 us, 1 = 9384 baud / T = 100 us, 2 = 18064 baud / T = 50 us.
+; Interrupts must be off while tn_cmd runs (the timing is counted in T-states at 3.125 MHz, code outside video RAM).
 ;   tn_cmd: A = command code, HL = data, B = its length (0-255)
 ;           out: A = status, CY = no good reply after 8 tries; the reply in tn_reply (LEN, CTRL, data, CHK)
 
 TN_PORT05 equ 0B12h             ; the ROM's copy of port 05h
-TN_THRESH equ 26                ; halfbit loops: fewer is T (1), more is 2T (0)
-TN_BITN   equ 77                ; bitdelay loops for one 2400-baud bit
 
 tn_cmd:
         ld (tn_code),a
         ld (tn_data),hl
         ld a,b
         ld (tn_len),a
+        call tn_setup
         ld a,8
         ld (tn_tries),a
 .again: ld a,(tn_bit)
@@ -21,7 +21,6 @@ tn_cmd:
         or c
         ld (tn_ctrl),a
         call tn_send
-        ld hl,tn_reply
         call tn_recv
         ld a,(tn_timeout)
         or a
@@ -39,8 +38,67 @@ tn_cmd:
         ret                     ; and clears CY
 .retry: ld hl,tn_tries
         dec (hl)
-        jr nz,.again            ; same bit: TVCnet repeats its reply
-        scf
+        jr z,.fail
+        call tn_quiet           ; the rest of a reply goes by, TVCnet sees the next request as new
+        jr .again               ; same bit: TVCnet repeats its reply
+.fail:  scf
+        ret
+
+; Waits until the tape input has had no edge for 10 ms, or 4000 edges went by
+tn_quiet:
+        ld c,20h
+        ld de,4000
+.new:   in a,(59h)
+        and c
+        ld b,a
+        ld hl,601               ; 52 T a poll
+.l:     in a,(59h)
+        and c
+        cp b
+        jr nz,.edge
+        dec hl
+        ld a,h
+        or l
+        jr nz,.l
+        ret
+.edge:  dec de
+        ld a,d
+        or e
+        jr nz,.new
+        ret
+
+; Writes tn_speed's timing into the code: the bit delay and the receiver's poll counts
+tn_setup:
+        ld a,(tn_speed)
+        cp 3
+        jr c,.ok
+        xor a
+.ok:    ld c,a
+        ld b,0
+        ld hl,tn_bitn
+        add hl,bc
+        ld a,(hl)
+        ld (tn_byte.delay+1),a
+        ld hl,tn_win1
+        add hl,bc
+        ld e,(hl)
+        ld hl,tn_win2
+        add hl,bc
+        ld d,(hl)
+        ld hl,tn_sites1
+        ld b,(tn_sites2-tn_sites1)/2
+        call .put
+        ld e,d
+        ld b,(tn_sites_end-tn_sites2)/2
+.put:   ld a,(hl)
+        inc hl
+        push hl
+        ld h,(hl)
+        ld l,a
+        ld (hl),e
+        pop hl
+        inc hl
+        djnz .put
         ret
 
 ; The request in tn_ctrl, tn_len, tn_data
@@ -62,7 +120,15 @@ tn_send:
         djnz .s
 .sum:   ld a,c
         ld (tn_chk),a
-        ld a,0A5h
+        ld a,(tn_speed)
+        or a
+        jr z,.sync
+        ld a,0A5h               ; TVCnet switches its UART on this one and loses it
+        call tn_byte
+        ld b,4
+.gap:   call tn_byte.delay
+        djnz .gap
+.sync:  ld a,0A5h
         call tn_byte
         ld a,(tn_len)
         call tn_byte
@@ -84,7 +150,8 @@ tn_send:
 .chk:   ld a,(tn_chk)
         jp tn_byte
 
-; One 8N1 character on the motor line: a set bit pulls it low, so a start bit is 1 and a stop bit 0
+; One 8N1 character on the motor line: a set bit pulls it low, so a start bit is 1 and a stop bit 0.
+; A data bit takes 77 + 16 * (the delay's count) T.
 tn_byte:
         ld c,a
         ld a,(TN_PORT05)
@@ -105,21 +172,27 @@ tn_byte:
         djnz .bit
         ld a,d
         out (05h),a             ; stop bit
-.delay: ld h,TN_BITN
+.delay: ld h,77                 ; set by tn_setup
 .l:     dec h
         jr nz,.l
         ret
 
-; A reply frame from 59h b5 to HL (LEN, CTRL, data, CHK); tn_timeout: 0 good, 1 none, 2 lost edge, 3 checksum
+; A reply frame from 59h b5 to tn_reply (LEN, CTRL, data, CHK); tn_timeout: 0 good, 1 none, 2 lost edge, 3 checksum.
+; Every half-period is a bit, T = 1, 2T = 0. A poll takes 35 T; window 1 (short) is the first tn_win1 polls after a
+; 77 T path from the edge, window 2 (long) the next tn_win2 polls; no edge in either ends the frame.
+; A lost edge before the FFh 6Ah mark starts over (the input settles during the preamble), at most 256 times.
 tn_recv:
         xor a
         ld (tn_timeout),a
-        in a,(59h)
-        and 20h
+        ld (tn_hunts),a
+        ld hl,tn_reply
+        ld c,20h
+.hunt:  in a,(59h)
+        and c
         ld b,a
         ld de,0
 .w0:    in a,(59h)
-        and 20h
+        and c
         cp b
         jr nz,.first
         dec de
@@ -129,93 +202,161 @@ tn_recv:
         ld a,1
         ld (tn_timeout),a
         ret
-.first: ld b,a
-        ld c,0
-.sync:  call tn_half
-        rr c
-        ld a,(tn_timeout)
+.first: ld de,0                 ; the sync shift register
+.win:   ld b,0
         or a
-        ret nz
-        ld a,c
+        jp z,tn_sync.w0
+        jp tn_sync.w1
+
+; One level's polls for the edge that `edge` (nz: rising, z: falling) tells: window 1 jumps to `short`, window 2 to
+; `long` (CY = 0 from AND); then the line was quiet too long
+        MACRO TN_POLL win1, win2, poll2, short, long, edge
+win1:   in a,(59h)
+        and c
+        jr edge,short
+        djnz win1
+win2:   ld b,0
+poll2:  in a,(59h)
+        and c
+        jr edge,long
+        djnz poll2
+        ENDM
+
+; The preamble's ones, then FFh 6Ah (newest bits in D, the byte before in E)
+        MODULE tn_sync
+        TN_POLL w0, n0, x0, s0, l0, nz
+        jp @tn_rehunt
+s0:     scf
+l0:     rr d
+        rr e
+j0:     ld b,0
+        ld a,d
         cp 6Ah
-        jr nz,.sync
-        call tn_get             ; LEN
-        ld (hl),a
-        inc hl
-        ld (tn_sum),a
-        push af
-        call tn_get             ; CTRL
-        ld (hl),a
-        inc hl
-        call tn_add
-        pop af
+        jp nz,w1
+        ld a,e
+        inc a
+        jp nz,w1
+        ld de,8002h             ; D: an empty byte with its end mark, E: LEN and CTRL
+        dec b                   ; this path is a poll longer
+        jp @tn_hdr.w1
+        TN_POLL w1, n1, x1, s1, l1, z
+        jp @tn_rehunt
+s1:     scf
+l1:     rr d
+        rr e
+j1:     ld b,0
+        ld a,d
+        cp 6Ah
+        jp nz,w0
+        ld a,e
+        inc a
+        jp nz,w0
+        ld de,8002h
+        dec b
+        jp @tn_hdr.w0
+        ENDMODULE
+
+; Bytes into (HL): the end mark in D falls into CY after eight bits; E counts the bytes left, then on to next0/next1
+        MACRO TN_BYTES next0, next1
+        TN_POLL w0, n0, x0, s0, l0, nz
+        jp @tn_rend
+s0:     scf
+l0:     rr d
+        ld (hl),d
+j0:     ld b,0
+        jr c,b0
+        ld a,0                  ; makes the path 77 T
+        jp w1
+b0:     inc hl
+        ld d,80h
+        dec b                   ; this path is a poll longer
+        dec e
+        jp nz,w1
+        jp next1
+        TN_POLL w1, n1, x1, s1, l1, z
+        jp @tn_rend
+s1:     scf
+l1:     rr d
+        ld (hl),d
+j1:     ld b,0
+        jr c,b1
+        ld a,0
+        jp w0
+b1:     inc hl
+        ld d,80h
+        dec b
+        dec e
+        jp nz,w0
+        jp next0
+        ENDM
+
+        MODULE tn_hdr
+        TN_BYTES @tn_body.w0, @tn_body.w1
+        ENDMODULE
+        MODULE tn_body
+        TN_BYTES @tn_rend, @tn_rend   ; 256 bytes: data and CHK of the longest frame
+        ENDMODULE
+
+tn_rehunt:
+        ld hl,tn_hunts
+        dec (hl)
+        jr z,tn_rlost
+        ld hl,tn_reply
+        jp tn_recv.hunt
+
+tn_rlost:
+        ld a,2
+        ld (tn_timeout),a
+        ret
+
+; The line went quiet, or the longest frame is in: HL is past the last whole byte
+tn_rend:
+        ld de,tn_reply
         or a
-        jr z,.chk
-        ld d,a
-.data:  push de
-        call tn_get
-        pop de
-        ld (hl),a
-        inc hl
-        call tn_add
-        dec d
-        jr nz,.data
-.chk:   call tn_get             ; CHK
-        ld (hl),a
+        sbc hl,de
+        ld a,(tn_reply)
         ld e,a
-        ld a,(tn_timeout)
+        ld d,0
+        inc de
+        inc de
+        inc de
         or a
-        ret nz
-        ld a,(tn_sum)
-        cp e
+        sbc hl,de
+        jr nz,tn_rlost          ; not LEN + 3 bytes
+        ld hl,tn_reply
+        ld a,(hl)
+        ld b,a
+        inc hl
+        add a,(hl)              ; LEN + CTRL
+        inc hl
+        inc b
+        dec b
+        jr z,.chk
+.sum:   add a,(hl)
+        inc hl
+        djnz .sum
+.chk:   cp (hl)
         ret z
         ld a,3
         ld (tn_timeout),a
         ret
 
-tn_add: push bc
-        ld c,a
-        ld a,(tn_sum)
-        add a,c
-        ld (tn_sum),a
-        pop bc
-        ret
+; Per speed: tn_byte's delay count, the receiver's window 1 and window 2 polls
+tn_bitn:    db 77, 16, 6
+tn_win1:    db 32, 12, 5
+tn_win2:    db 45, 18, 9
+tn_sites1:  dw tn_recv.win+1, tn_sync.j0+1, tn_sync.j1+1, tn_hdr.j0+1, tn_hdr.j1+1, tn_body.j0+1, tn_body.j1+1
+tn_sites2:  dw tn_sync.n0+1, tn_sync.n1+1, tn_hdr.n0+1, tn_hdr.n1+1, tn_body.n0+1, tn_body.n1+1
+tn_sites_end:
 
-tn_get: ld e,8
-.b:     push de
-        call tn_half
-        pop de
-        rr c
-        dec e
-        jr nz,.b
-        ld a,c
-        ret
-
-; The time to the next edge: CY = 1 for a short half-period (a 1 bit)
-tn_half:
-        ld e,0
-.w:     inc e
-        jr z,.to
-        in a,(59h)
-        and 20h
-        cp b
-        jr z,.w
-        ld b,a
-        ld a,e
-        cp TN_THRESH
-        ret
-.to:    ld a,2
-        ld (tn_timeout),a
-        or a
-        ret
-
+tn_hunts:   db 0                ; tn_recv's new starts left
+tn_speed:   db 0                ; 0, 1 or 2
+tn_tries:   db 0                ; after tn_cmd: 8 - the requests sent again (BASIC reads it at tn_speed + 1)
 tn_bit:     db 0                ; the alternating bit of the next request
 tn_code:    db 0
 tn_ctrl:    db 0
 tn_len:     db 0
 tn_chk:     db 0
 tn_data:    dw 0
-tn_tries:   db 0
 tn_timeout: db 0
-tn_sum:     db 0
 tn_reply:   ds 260

@@ -46,3 +46,27 @@ Tudnivalók:
 - A PlatformIO csak a firmware-t írja újra, a mentett WiFi-beállítás megmarad.
 - Indulás után a soros naplóban (115200 baud) megjelenik a `TVCnet ready` sor.
 - A napló utána minden kérést és választ mutat.
+
+## Weboldal
+
+Ha a modul csatlakozott a WiFi-hez, böngészőből is elérhető, akkor is, ha a TVC-be van dugva:
+
+- `http://tvcnet.local` (mDNS; iPhone-on és a legtöbb asztali gépen megy, Androidon a rendszerverziótól függ),
+- `http://tvcnet` (ha a router DNS-e ismeri a DHCP-neveket),
+- vagy az IP-címén, amit a `PING` program kiír.
+
+Oldalak:
+
+- `/`: állapot (fordítás ideje, WiFi, az utolsó kérés sebességmódja, skew, számlálók), 2 másodpercenként frissül.
+- `/log`: az utolsó 300 naplósor, másodpercenként frissül; a **Törlés** gomb kiüríti.
+- `/log.txt`: ugyanez nyers szövegként, pl. `curl http://tvcnet.local/log.txt`.
+
+A napló ugyanaz, ami az USB-n is megy, időbélyeggel (másodperc az indulás óta). A sorok:
+
+- `TVC>` / `<TVC`: ép kérés és a rá adott válasz, a sebességmóddal; `bad frame`, `skipped XX`, `half frame dropped`: rossz keret, kereten kívüli byte, új kérés miatt eldobott félkész keret.
+- `motor @t`: a motor vonal egy élcsomagja (kérés vagy zaj), miután elcsendesedett: élek száma, hossz, az első alacsony impulzus és a felismert mód (`-1`: nem váltott).
+- `RX @t`: az UART-on kapott nyers byte-ok hexában, csomagonként legfeljebb 24.
+- `TX @t`: egy kiküldött válasz a végén: félperiódusok száma, az első hossza, és meddig tartott.
+- A WiFi csatlakozás és bontás.
+
+Az `@t` mikroszekundum pontos; a sorok sorrendje nem mindig időrendi, ilyenkor az `@t` a mérvadó.
