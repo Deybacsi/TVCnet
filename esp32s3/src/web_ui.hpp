@@ -13,6 +13,7 @@
 
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
+#include "ota.hpp"
 #include "rmt_line.hpp"
 #include "status_led.hpp"
 #include "tvcnet/hal.hpp"
@@ -41,6 +42,7 @@ struct WebParts {
     WifiManager& wifi;
     Bookmarks& bookmarks;
     StatusLed& led;
+    Ota& ota;
     const std::atomic<std::uint64_t>& last_request_us;  // esp_timer time of the last request, 0: none yet
 };
 
@@ -61,6 +63,7 @@ private:
     void post_join();
     void post_bookmark();
     void post_timezone();
+    void post_update();
     void send_json(const std::string& json);
     void ok() { server_.send(204); }
 
@@ -70,4 +73,5 @@ private:
     bool dns_on_ = false;
     std::uint32_t restart_at_ = 0;  // millis(), 0: none
     std::string tz_;
+    std::uint32_t app_size_ = 0;  // read once: a later getSketchSize() collides with the OTA image check
 };

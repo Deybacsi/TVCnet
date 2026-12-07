@@ -15,6 +15,7 @@
 
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
+#include "ota.hpp"
 #include "rmt_line.hpp"
 #include "status_led.hpp"
 #include "tvcnet/modem.hpp"
@@ -36,8 +37,9 @@ EspNetwork network(wifi, bookmarks);
 tvcnet::Modem modem(line, &network, {}, &ring_log);
 std::atomic<std::uint64_t> last_request_us{0};
 std::atomic<std::uint64_t> last_activity_us{0};  // a request or a reply on the tape port
-StatusLed led(wifi, modem, network, last_activity_us);
-WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, last_request_us});
+Ota ota(ring_log);
+StatusLed led(wifi, modem, network, ota, last_activity_us);
+WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, last_request_us});
 
 bool motor_level() { return (REG_READ(GPIO_IN_REG) >> kMotorPin) & 1; }
 
@@ -267,6 +269,7 @@ void setup() {
     wifi.begin();
     led.begin();
     network.begin();
+    ota.begin();
     web.begin();
     ring_log.line("TVCnet ready");
 }

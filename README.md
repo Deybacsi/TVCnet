@@ -85,7 +85,7 @@ A TVCnet legfeljebb 3 hálózatot jegyez meg, és bekapcsoláskor a legerősebb 
   - platform: pioarduino 55.03.312-1 (Arduino-ESP32 3.3.12);
   - lap: `waveshare_esp32_s3_zero` (4 MB flash, quad PSRAM);
   - a `common/` a `symlink://../common` könyvtárként kerül be.
-- freeTVC: a repó gyökerét FetchContenttel húzza be (`tvcnet_common` könyvtár). Fejlesztés közben a helyi mappát így adhatod meg: `-DFETCHCONTENT_SOURCE_DIR_TVCNET=<ez a mappa>`.
+- freeTVC: a repó gyökerét FetchContenttel húzza be (`tvcnet_common` könyvtár), a `main` ág egy rögzített commitját. Az új firmware-t a freeTVC `tools/tvcnet/update_pin.sh` szkriptje hozza be. Fejlesztés közben a helyi mappát így adhatod meg: `-DFETCHCONTENT_SOURCE_DIR_TVCNET=<ez a mappa>`.
 
 ## AI disclaimer
 

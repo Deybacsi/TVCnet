@@ -6,7 +6,7 @@ A modult **húzd ki a TVC-ből (!)**, és dugd a PC-be USB-C kábellel. Utána k
 
 ## Kész bin fájl
 
-A [Releases](https://github.com/Deybacsi/TVCnet/releases) oldalon minden kiadáshoz van egy `tvcnet-esp32s3zero-vX.Y.Z.bin` fájl. Ez egyetlen kép: a bootloader, a partíciós tábla és a firmware együtt, a `0x0` címre kell írni.
+A [Releases](https://github.com/Deybacsi/TVCnet/releases) oldalon minden kiadáshoz van egy `tvcnet-esp32s3zero-vX.Y.Z.bin` fájl. Ez egyetlen kép: a bootloader, a partíciós tábla és a firmware együtt, a `0x0` címre kell írni. A v0.2.0-tól mellette van egy `-ota.bin` végű is: az csak a weboldalról indított frissítéshez kell (lásd [Frissítés a weboldalról](#frissítés-a-weboldalról)), USB-n nem ezt kell feltölteni.
 
 Böngészőből, telepítés nélkül (Chrome vagy Edge kell, a Firefox nem tud soros portot):
 
@@ -19,7 +19,7 @@ Parancssorból, [esptool](https://docs.espressif.com/projects/esptool/)-lal (Pyt
 
 ```sh
 pip install esptool
-esptool --chip esp32s3 write-flash 0x0 tvcnet-esp32s3zero-v0.1.0.bin
+esptool --chip esp32s3 write-flash 0x0 tvcnet-esp32s3zero-v0.2.0.bin
 ```
 
 Tudnivalók:
@@ -44,7 +44,7 @@ Tudnivalók:
 - Az első fordítás letölti a platformot és az eszközöket, ez kb. 1-1,5 GB.
 - Ha a feltöltés nem indul, tartsd nyomva a lapon a BOOT gombot, miközben bedugod az USB-t, és próbáld újra.
 - A PlatformIO csak a bootloadert, a partíciós táblát és a firmware-t írja újra, a mentett WiFi-beállítás megmarad.
-- **A v0.1.0 után egyszer USB-n kell feltölteni:** új a partíciós tábla (két 1,9 MB-os hely a későbbi OTA frissítéshez). A mentett hálózat a régi firmware-ből átjön.
+- **A v0.1.0 után egyszer USB-n kell feltölteni:** új a partíciós tábla (két 1,9 MB-os hely a weboldalról indított frissítéshez). A mentett hálózat a régi firmware-ből átjön.
 - Indulás után a soros naplóban (115200 baud) megjelenik a `TVCnet ready` sor.
 - A napló utána minden kérést és választ mutat.
 
@@ -78,7 +78,19 @@ A TVC programok (`PING`, `GET`, `TERM`, és a `WIFI` sikertelen csatlakozás ut�
 - **WiFi:** legfeljebb 3 mentett hálózat (bekapcsoláskor a legerősebb elérhetőre csatlakozik; ha egyik sem látszik, sorban kipróbálja őket, a rejtett hálózatok miatt), keresés, új hálózat.
 - **Könyvjelzők:** rövid nevek hosszú címekhez, legfeljebb 16. Egy `GET` könyvjelzőt a `GET` parancs URL helyett is elfogad (a `GET` programban elég a nevét beírni), egy `TERM` könyvjelzőt az `OPEN` és az `ATD` `host:port` helyett (`ATDbbs`).
 - **Napló:** az utolsó 300 sor, másodpercenként frissül; **Szünet**, **Letöltés .txt**, **Törlés**.
-- **Rendszer:** firmware verzió, partíció, az OTA frissítés helye (még nem működik), pontos idő NTP-ről időzónával, a visszajelző LED beállítása, újraindítás, a WiFi elfelejtése, gyári visszaállítás.
+- **Rendszer:** firmware verzió, partíció, frissítés a GitHub kiadásokból, pontos idő NTP-ről időzónával, a visszajelző LED beállítása, újraindítás, a WiFi elfelejtése, gyári visszaállítás.
+
+### Frissítés a weboldalról
+
+A v0.2.0-tól a firmware a weboldalról frissíthető, USB nélkül, a modul maradhat a TVC-ben. Internet kell hozzá.
+
+1. Rendszer fül, Frissítés: a **Keresés** lekéri a [GitHub kiadásokat](https://github.com/Deybacsi/TVCnet/releases).
+2. A listában azok a verziók vannak, amelyekhez van `-ota.bin` fájl. Ha van újabb a futónál, az lesz kiválasztva. A „(teszt)” jelűek próbakiadások, ezeket a lista sosem választja ki magától.
+3. **Frissítés:** a TVCnet letölti és beírja a firmware-t (kb. 1,2 MB), közben a LED lilán villog, az oldal százalékot mutat. A végén újraindul, a beállítások (WiFi, könyvjelzők, LED, időzóna) megmaradnak.
+
+Régebbi verzióra is vissza lehet állni, de csak a v0.2.0-ig: a régebbiekhez nincs `-ota.bin`, és más a partíciós táblájuk. Ha a letöltés megszakad vagy a fájl hibás, a régi firmware fut tovább. Ha az új firmware elindul, de rosszul működik, USB-n kell visszatölteni egy kész bin fájlt.
+
+Az új kiadás így készül: a `vX.Y.Z` tag a commitra, utána `pio run` (a verziót a `git describe` adja). A `.pio/build/esp32s3zero/` mappából a `firmware.factory.bin` `tvcnet-esp32s3zero-vX.Y.Z.bin`, a `firmware.bin` `tvcnet-esp32s3zero-vX.Y.Z-ota.bin` néven kerül a kiadásba. Próbához a lista címe fordításkor átírható, például egy helyi szerverre: `PLATFORMIO_BUILD_FLAGS='-DTVCNET_OTA_API=\"http://192.168.0.10:8000/releases.json\"' pio run`.
 
 ### Visszajelző LED
 
@@ -93,6 +105,7 @@ A lap RGB LED-je (WS2812B, GPIO21) az állapotot mutatja:
 | piros | nincs WiFi |
 | két rövid piros villanás | hiba: rossz keret, sikertelen letöltés vagy kapcsolat, elutasított `GET` / `OPEN` |
 | kék, lassan lüktet | beállító mód (a BOOT gomb 3 s-os nyomva tartása után is) |
+| lila, villog | firmware frissítés |
 
 A fényerő a Rendszer fülön állítható: ki, halvány (alapból), közepes, erős (0-255-ös skálán 6, 24, 80; kommunikáció alatt a zöld ennek háromszorosa: 18, 72, 240). A színsorrend a mi klónunkon GRB, az eredeti Waveshare lapon RGB. Ha a csatlakozott állapot pirosnak látszik, a `status_led.cpp`-ben a `kOrder` értékét kell átírni.
 
@@ -104,7 +117,7 @@ A napló ugyanaz, ami az USB-n is megy, időbélyeggel (másodperc az indulás �
 - `motor @t`: a motor vonal egy élcsomagja (kérés vagy zaj), miután elcsendesedett: élek száma, hossz, az első alacsony impulzus és a felismert mód (`-1`: nem váltott).
 - `RX @t`: az UART-on kapott nyers byte-ok hexában, csomagonként legfeljebb 24.
 - `TX @t`: egy kiküldött válasz a végén: félperiódusok száma, az első hossza, és meddig tartott.
-- `WiFi: ...`: csatlakozás, bontás, a saját hálózat indulása és leállása; `Web: ...`: a weboldalon kért műveletek.
+- `WiFi: ...`: csatlakozás, bontás, a saját hálózat indulása és leállása; `Web: ...`: a weboldalon kért műveletek; `OTA: ...`: a kiadások listája és a frissítés.
 
 Az `@t` mikroszekundum pontos; a sorok sorrendje nem mindig időrendi, ilyenkor az `@t` a mérvadó.
 

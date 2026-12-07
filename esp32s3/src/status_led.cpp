@@ -19,7 +19,8 @@ constexpr const char* kPrefs = "tvcnet";
 struct Rgb {
     float r, g, b;
 };
-constexpr Rgb kGreen{0, 1, 0}, kYellow{1, 0.6f, 0}, kRed{1, 0, 0}, kBlue{0, 0, 1}, kWhite{1, 1, 1};
+constexpr Rgb kGreen{0, 1, 0}, kYellow{1, 0.6f, 0}, kRed{1, 0, 0}, kBlue{0, 0, 1}, kWhite{1, 1, 1},
+    kPurple{0.7f, 0, 1};
 
 }  // namespace
 
@@ -70,6 +71,9 @@ void StatusLed::task() {
         float scale = kBase[level];
         if (now - start < 300) {
             colour = kWhite;
+        } else if (ota_.updating()) {
+            colour = kPurple;
+            scale = now % 500 < 250 ? kBase[level] : 0;
         } else if (flash_at && now - flash_at < 400) {
             colour = kRed;
             scale = (now - flash_at) % 200 < 100 ? kBase[level] : 0;  // 2 x 100 ms

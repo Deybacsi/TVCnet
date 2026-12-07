@@ -100,6 +100,7 @@ void WebUi::begin() {
         prefs.end();
     }
     tz_ = zone(tz_).name;
+    app_size_ = ESP.getSketchSize();
     configTzTime(zone(tz_).posix, "pool.ntp.org", "time.google.com");
 
     if (MDNS.begin(kHostname)) {
@@ -148,6 +149,11 @@ void WebUi::begin() {
         p_.led.set(static_cast<std::uint8_t>(server_.arg("b").toInt()), server_.arg("a") == "1");
         ok();
     });
+    server_.on("/api/ota/list", HTTP_POST, [this] {
+        p_.ota.request_list();
+        ok();
+    });
+    server_.on("/api/ota/update", HTTP_POST, [this] { post_update(); });
     server_.on("/api/reboot", HTTP_POST, [this] {
         p_.log.line("Web: restart");
         restart_at_ = (millis() + 500) | 1;
@@ -257,6 +263,14 @@ void WebUi::status() {
     for (const TimeZone& z : kZones) {
         zones += (zones.empty() ? "" : ",") + json(z.name);
     }
+    const Ota::Snapshot ota = p_.ota.snapshot();
+    const OtaVersion running = ota_version(TVCNET_VERSION);
+    std::string releases;
+    for (const OtaRelease& r : ota.releases) {
+        const OtaVersion v = ota_version(r.tag);
+        releases += (releases.empty() ? "{" : ",{") + field("v", json(r.tag)) + "," + field("pre", r.pre ? 1 : 0) +
+                    "," + field("new", !running.valid() || v > running ? 1 : 0) + "}";
+    }
     char clock[24] = "";
     std::tm tm{};
     if (getLocalTime(&tm, 0) && tm.tm_year >= 125) {
@@ -267,7 +281,7 @@ void WebUi::status() {
     out += field("v", json(TVCNET_VERSION)) + "," + field("build", json(__DATE__ " " __TIME__)) + "," +
            field("proto", tvcnet::kProtocolVersion) + "," + field("up", static_cast<long long>(now_us / 1000000)) +
            "," + field("heap", ESP.getFreeHeap()) + "," + field("part", json(part ? part->label : "?")) + "," +
-           field("app", ESP.getSketchSize()) + "," + field("appmax", part ? static_cast<long long>(part->size) : 0);
+           field("app", app_size_) + "," + field("appmax", part ? static_cast<long long>(part->size) : 0);
     out += ",\"net\":{" + field("ok", w.connected ? 1 : 0) + "," + field("ssid", json(w.ssid)) + "," +
            field("rssi", w.rssi) + "," + field("ch", w.channel) + "," + field("ip", json(w.ip)) + "," +
            field("ap", w.ap ? 1 : 0) + "," + field("apn", w.ap_clients) + "," + field("apstop", w.ap_stop_s) + "," +
@@ -282,7 +296,10 @@ void WebUi::status() {
            field("job", json(p_.network.describe())) + "}";
     out += "," + field("time", json(clock)) + "," + field("tz", json(tz_)) + "," + field("tzs", "[" + zones + "]") +
            "," + field("bm", "[" + marks + "]") + ",\"led\":{" + field("b", p_.led.level()) + "," +
-           field("a", p_.led.activity() ? 1 : 0) + "}}";
+           field("a", p_.led.activity() ? 1 : 0) + "}";
+    out += ",\"ota\":{" + field("s", static_cast<int>(ota.state)) + "," + field("p", ota.percent) + "," +
+           field("t", json(ota.target)) + "," + field("e", json(ota.error)) + "," + field("rel", "[" + releases + "]") +
+           "}}";
     send_json(out);
 }
 
@@ -315,5 +332,15 @@ void WebUi::post_timezone() {
         prefs.putString("tz", tz_.c_str());
         prefs.end();
     }
+    ok();
+}
+
+void WebUi::post_update() {
+    const std::string tag = server_.arg("v").c_str();
+    if (!p_.ota.request_update(tag)) {
+        server_.send(409, "text/plain; charset=utf-8", "Most nem indítható: frissítés vagy keresés fut, vagy nincs ilyen verzió.");
+        return;
+    }
+    p_.log.line(("Web: update to " + tag).c_str());
     ok();
 }

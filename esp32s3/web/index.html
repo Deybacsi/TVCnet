@@ -169,9 +169,9 @@ td.url{overflow-wrap:anywhere}
 <dl id="dl-fw"></dl>
 <h2>Frissítés</h2>
 <label for="ota-v">Elérhető verziók</label>
-<select id="ota-v" disabled><option id="ota-cur"></option></select>
-<div class="row" style="margin-top:10px"><button disabled>Frissítés</button></div>
-<p class="note">Hamarosan: a GitHub kiadások közül lehet választani, a TVCnet maga tölti le.</p>
+<select id="ota-v"></select>
+<div class="row" style="margin-top:10px"><button id="ota-find">Keresés</button><button class="pri" id="ota-go" disabled>Frissítés</button></div>
+<p class="note" id="ota-st"></p>
 </div>
 <div>
 <h2>Pontos idő</h2>
@@ -188,6 +188,7 @@ td.url{overflow-wrap:anywhere}
 <li><i style="background:#f0a800"></i>sárga, villog: csatlakozni próbál</li>
 <li><i style="background:#e0302a"></i>piros: nincs WiFi; két rövid villanás: hiba</li>
 <li><i style="background:#3060ff"></i>kék, lassan lüktet: beállító mód</li>
+<li><i style="background:#b000ff"></i>lila, villog: firmware frissítés</li>
 <li><i style="background:#fff;box-shadow:0 0 0 1px var(--rule)"></i>fehér villanás: indulás</li>
 </ul>
 <h2>Karbantartás</h2>
@@ -308,13 +309,33 @@ setInterval(()=>{if(logRun&&!$('naplo').hidden&&!document.hidden)loadLog();},100
 
 function sys(){
 $('dl-fw').innerHTML=row('Verzió',esc(d.v))+row('Fordítva',esc(d.build))+row('Protokoll',d.proto)+row('Partíció',esc(d.part)+', '+mb(d.app)+' / '+mb(d.appmax)+' MB');
-$('ota-cur').textContent=d.v+' (ez fut)';
+ota();
 const opts=d.tzs.map(z=>'<option'+(z===d.tz?' selected':'')+'>'+esc(z)+'</option>').join('');
 if(keep.tz!==opts&&document.activeElement!==$('tz')){keep.tz=opts;$('tz').innerHTML=opts;}
 if(document.activeElement!==$('led-b'))$('led-b').value=d.led.b;
 $('led-a').checked=!!d.led.a;$('led-a').disabled=!d.led.b;
 tick();
 }
+function ota(){
+const o=d.ota,busy=o.s===1||o.s===3||o.s===4,sel=$('ota-v'),newest=o.rel.find(r=>r.new&&!r.pre);
+const opts='<option value="">'+esc(d.v)+' (ez fut)</option>'+o.rel.map(r=>'<option value="'+esc(r.v)+'">'+esc(r.v)+(r.pre?' (teszt)':'')+(r.new?' (újabb)':'')+'</option>').join('');
+if(keep.ota!==opts&&document.activeElement!==sel){keep.ota=opts;sel.innerHTML=opts;sel.value=newest?newest.v:'';}
+sel.disabled=busy;$('ota-find').disabled=busy;$('ota-go').disabled=busy||!sel.value;
+const st=$('ota-st');st.style.color=o.s===5?'var(--bad)':'';
+st.textContent=[
+'A Keresés lekéri a GitHub kiadásokat. A TVCnet maga tölti le a választott verziót, utána újraindul. A beállítások megmaradnak.',
+'Kiadások lekérése…',
+o.rel.length?(newest?'Van újabb verzió: '+newest.v+'.':'Nincs újabb verzió, régebbire vagy teszt kiadásra lehet váltani.'):'Nincs letölthető verzió.',
+'Letöltés és írás: '+o.t+', '+o.p+' %. Ne húzd ki a modult!',
+'Kész: '+o.t+'. Újraindul, az oldal magától frissül.',
+o.e][o.s];
+}
+$('ota-find').onclick=()=>post('/api/ota/list').then(()=>setTimeout(poll,500));
+$('ota-v').onchange=()=>{$('ota-go').disabled=!$('ota-v').value;};
+$('ota-go').onclick=()=>{
+const v=$('ota-v').value;
+if(v)post('/api/ota/update',{v}).then(r=>{if(r.ok)setTimeout(poll,300);else r.text().then(t=>{$('ota-st').style.color='var(--bad)';$('ota-st').textContent=t;});});
+};
 const ledSave=()=>post('/api/led',{b:$('led-b').value,a:$('led-a').checked?1:0}).then(poll);
 $('led-b').onchange=ledSave;$('led-a').onchange=ledSave;
 $('tz').onchange=()=>post('/api/tz',{tz:$('tz').value}).then(poll);
@@ -348,7 +369,7 @@ status();wifi();marks();sys();
 }).catch(()=>{
 offline=true;$('host').textContent='nincs kapcsolat';$('host').classList.add('off');
 if(joinSent){const res=$('join-res');res.className='result';res.innerHTML='<b>Az oldal elérhetetlenné vált.</b>A TVCnet valószínűleg átváltott a(z) '+esc(joinSent)+' hálózatra. Lépj át oda, és nyisd meg: <span class="v">http://tvcnet.local</span>';}
-}).finally(()=>{timer=setTimeout(poll,d&&(d.net.scanning||joinSent)?700:2000);});
+}).finally(()=>{timer=setTimeout(poll,d&&(d.net.scanning||joinSent||d.ota.s===1||d.ota.s===3)?700:2000);});
 }
 
 const tabs=[...document.querySelectorAll('#tabs a')];

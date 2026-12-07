@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "esp_network.hpp"
+#include "ota.hpp"
 #include "tvcnet/modem.hpp"
 #include "wifi_manager.hpp"
 
@@ -16,9 +17,9 @@ public:
     static constexpr std::uint8_t kLevels = 4;  // off, dim, medium, bright
 
     // last_activity_us: esp_timer time of the last request or reply on the tape port, 0: none yet
-    StatusLed(const WifiManager& wifi, const tvcnet::Modem& modem, const EspNetwork& network,
+    StatusLed(const WifiManager& wifi, const tvcnet::Modem& modem, const EspNetwork& network, const Ota& ota,
               const std::atomic<std::uint64_t>& last_activity_us)
-        : wifi_(wifi), modem_(modem), network_(network), last_activity_us_(last_activity_us) {}
+        : wifi_(wifi), modem_(modem), network_(network), ota_(ota), last_activity_us_(last_activity_us) {}
     // Loads the settings, flashes white once and starts the task
     void begin();
 
@@ -34,6 +35,7 @@ private:
     const WifiManager& wifi_;
     const tvcnet::Modem& modem_;
     const EspNetwork& network_;
+    const Ota& ota_;
     const std::atomic<std::uint64_t>& last_activity_us_;
     std::atomic<std::uint8_t> level_{1};
     std::atomic<bool> activity_{true};
