@@ -313,6 +313,24 @@ void Modem::execute(std::uint8_t code, const std::vector<std::uint8_t>& data, st
         }
         return;
     }
+    case cmd::kListen: {
+        // DATA: none, or the port as 2 bytes, low byte first; port 0 is the default port too
+        std::uint16_t port = kDefaultListenPort;
+        if (data.size() == 2) {
+            const auto given = static_cast<std::uint16_t>(data[0] | data[1] << 8);
+            port = given ? given : kDefaultListenPort;
+        } else if (!data.empty()) {
+            status = status::kErrParam;
+            return;
+        }
+        if (!net_) {
+            status = status::kErrNoWifi;
+        } else {
+            hayes_.drop();
+            status = net_->tcp_listen(port);
+        }
+        return;
+    }
     case cmd::kSend:
         if (!net_) {
             status = status::kNone;

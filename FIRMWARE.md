@@ -74,7 +74,7 @@ A TVC programok (`PING`, `GET`, `TERM`, és a `WIFI` sikertelen csatlakozás ut�
 
 ### Fülek
 
-- **Állapot:** WiFi (név, jelerősség, IP, csatorna), a jelerősség az utolsó 10 percben, és a modem számlálói: az utolsó kérés óta eltelt idő, a sebességmód, skew, kérések, ismétlések, rossz keretek, kereten kívüli byte-ok, a futó hálózati feladat.
+- **Állapot:** WiFi (név, jelerősség, IP, csatorna), a jelerősség az utolsó 10 percben, és a modem számlálói: az utolsó kérés óta eltelt idő, a sebességmód, skew, kérések, ismétlések, rossz keretek, kereten kívüli byte-ok, a futó hálózati feladat (`LISTEN`-nél a port, és hogy vár-e, vagy melyik kliens kapcsolódott).
 - **WiFi:** legfeljebb 3 mentett hálózat (bekapcsoláskor a legerősebb elérhetőre csatlakozik; ha egyik sem látszik, sorban kipróbálja őket, a rejtett hálózatok miatt), keresés, új hálózat.
 - **Könyvjelzők:** rövid nevek hosszú címekhez, legfeljebb 16. Egy `GET` könyvjelzőt a `GET` parancs URL helyett is elfogad (a `GET` programban elég a nevét beírni), egy `TERM` könyvjelzőt az `OPEN` és az `ATD` `host:port` helyett (`ATDbbs`).
 - **Napló:** az utolsó 300 sor, másodpercenként frissül; **Szünet**, **Letöltés .txt**, **Törlés**.
@@ -127,6 +127,7 @@ Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrl
 
 | Kérés | Hatás |
 |---|---|
+| `GET /api/id` | azonosító, PC-s programoknak: `{"device":"TVCnet","protocol":3,"firmware":"vX.Y.Z","listen":6464}`; a `device` mindig `TVCnet` |
 | `GET /api/status` | minden állapot egy JSON-ban (WiFi, keresés eredménye, modem, idő, könyvjelzők) |
 | `GET /api/log`, `GET /log.txt` | a napló (`/log.txt?dl=1`: letöltésként) |
 | `POST /api/scan` | hálózatok keresése, az eredmény a `/api/status`-ban |
@@ -137,5 +138,7 @@ Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrl
 | `POST /api/tz` `tz` | időzóna |
 | `POST /api/led` `b` (0-3), `a` (0 / 1) | LED fényerő, kommunikáció jelzése |
 | `POST /api/log/clear`, `/api/reboot`, `/api/forget-all`, `/api/factory` | napló törlése, újraindítás, minden hálózat törlése, gyári visszaállítás |
+
+A TVCnet mDNS-ben `_tvcnet._tcp` szolgáltatásként is hirdeti magát (a 80-as porton, TXT: `protocol`, `listen`), így a PC-s programok a hálózaton keresve is megtalálják.
 
 A weboldal forrása az `esp32s3/web/index.html`; fordításkor a `tools/prebuild.py` gzip-eli és a firmware-be teszi, a verziót pedig a `git describe`-ból veszi.

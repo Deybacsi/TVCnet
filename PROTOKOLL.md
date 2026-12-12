@@ -105,10 +105,10 @@ Példa: egy `PING` és a válasza, a váltakozó bit 0:
 
 ```
 TVC:     A5 00 01 01       SYNC, LEN = 0, CTRL = 01h (PING), CHK = 00 + 01
-TVCnet:  6A 01 00 02 03    SYNC, LEN = 1, CTRL = 00h (OK), DATA = 02h (verzió), CHK = 01 + 00 + 02
+TVCnet:  6A 01 00 03 04    SYNC, LEN = 1, CTRL = 00h (OK), DATA = 03h (verzió), CHK = 01 + 00 + 03
 ```
 
-Ugyanez 1-es váltakozó bittel: `A5 00 81 81`, a válasz `6A 01 80 02 83`.
+Ugyanez 1-es váltakozó bittel: `A5 00 81 81`, a válasz `6A 01 80 03 84`.
 
 ## Váltakozó bit (CTRL b7)
 
@@ -130,7 +130,7 @@ A TVC teendője:
 
 | Kód | Parancs | DATA | Válasz |
 |---|---|---|---|
-| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (02h) |
+| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (03h; a 02h-s firmware-ben nincs `LISTEN`) |
 | 02h | `ECHO` | bármi | `OK` + ugyanaz (teszteléshez) |
 | 03h | `STATUS` | - | `OK` + 10 byte (lásd lent) |
 | 04h | `WIFI` | `SSID,jelszó` | `OK` / hiba |
@@ -139,12 +139,13 @@ A TVC teendője:
 | 12h | `CLOSE` | - | `OK` |
 | 20h | `OPEN` | `host:port`, vagy egy könyvjelző neve | `OK` (elindítva) / hiba |
 | 21h | `SEND` | adat | `OK` / `NONE` / `BUSY` / hiba |
+| 22h | `LISTEN` | - vagy a port (2 byte, alsó byte először) | `OK` (vár egy kliensre) / hiba |
 | 30h | `TERM` | a begépelt byte-ok (lehet üres) | `OK` / `BUSY` / `DATA` + a kiírandó byte-ok |
 | 70h-74h | `CALIB`, `WAVE`, `RUNS`, `REPORT`, `SKEW` | mérés, lásd [Mérés](#mérés) | |
 
 A szöveges paraméterek (URL, `host:port`, `SSID,jelszó`) sima ASCII byte-ok, lezáró byte nélkül: a hosszukat a LEN adja meg.
 
-Egyszerre egy feladat fut: egy új `GET`, `OPEN` vagy Hayes tárcsázás (`ATD`) az előzőt lezárja.
+Egyszerre egy feladat fut: egy új `GET`, `OPEN`, `LISTEN` vagy Hayes tárcsázás (`ATD`) az előzőt lezárja.
 
 A könyvjelzőket a TVCnet weboldalán lehet felvenni ([FIRMWARE.md](FIRMWARE.md#weboldal)). Egy `://` nélküli `GET` paramétert, és egy `:port` nélküli `OPEN` vagy `ATD` paramétert a TVCnet könyvjelző névként keres (kis- és nagybetű mindegy). Ha nincs ilyen, vagy más fajta (`GET` könyvjelző `OPEN`-hez), a válasz 41h (hibás paraméter).
 
@@ -192,6 +193,18 @@ A `GET` csak elindítja a letöltést, és azonnal `OK`-t (vagy hibát) ad. A ta
   - `DATA`: jött adat;
   - `END`: a túloldal bontott, és ez az utolsó darab.
 - A `CLOSE` bontja a kapcsolatot.
+
+### TCP szerver: `LISTEN`
+
+A `LISTEN`-nel fordítva megy: nem a TVC kapcsolódik, hanem a TVCnet vár egy bejövő TCP kapcsolatra, például egy PC-s programtól. (A 03h protokoll verziótól.)
+
+- DATA: üres, vagy a port 2 byte-on, alsó byte először. Üres DATA vagy 0 esetén az alapport: **6464**.
+- A `LISTEN` lezárja az előző feladatot, és azonnal `OK`-t ad: a TVCnet ettől kezdve vár a kliensre.
+- Amíg nem jön kliens, a `NEXT` `BUSY`-t ad, a `STATUS` feladat-állapota is `BUSY`.
+- Ha egy kliens kapcsolódott, minden úgy megy, mint az `OPEN` után: `SEND` küld, `NEXT` olvas, `CLOSE` bont; a `STATUS` feladat-állapota `OK` (kapcsolódva, nincs adat) vagy `DATA`.
+- Egyszerre egy kliens lehet: amíg ő kapcsolódva van, a többi kapcsolatot a TVCnet azonnal bontja.
+- Ha a kliens bont, a `NEXT` `END`-et ad, és a feladat véget ér. A következő klienshez a TVC újra `LISTEN`-t küld.
+- A PC-s program a TVCnet címét a weboldalán lévő `/api/id` végpontról és az mDNS hirdetésből ismerheti fel ([FIRMWARE.md](FIRMWARE.md#json-api)).
 
 ## Hayes modem (`TERM`)
 

@@ -105,10 +105,21 @@ void WebUi::begin() {
 
     if (MDNS.begin(kHostname)) {
         MDNS.addService("http", "tcp", 80);
+        // PC clients find TVCnet modules by this service; the web page and /api/id are on its port
+        MDNS.addService("tvcnet", "tcp", 80);
+        MDNS.addServiceTxt("tvcnet", "tcp", "protocol", String(tvcnet::kProtocolVersion));
+        MDNS.addServiceTxt("tvcnet", "tcp", "listen", String(tvcnet::kDefaultListenPort));
     } else {
         p_.log.line("mDNS failed");
     }
     server_.on("/", HTTP_GET, [this] { page(); });
+    server_.on("/api/id", HTTP_GET, [this] {
+        const std::string body = "{" + field("device", json("TVCnet")) + "," +
+                                 field("protocol", tvcnet::kProtocolVersion) + "," +
+                                 field("firmware", json(TVCNET_VERSION)) + "," +
+                                 field("listen", tvcnet::kDefaultListenPort) + "}";
+        server_.send(200, "application/json", body.c_str());
+    });
     server_.on("/api/status", HTTP_GET, [this] { status(); });
     server_.on("/api/log", HTTP_GET, [this] {
         const std::string text = p_.log.text();

@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "tvcnet/codes.hpp"
+
 namespace tvcnet {
 
 // The tape input line towards the TVC (DIN pin 3).
@@ -35,6 +37,12 @@ public:
     virtual std::uint8_t http_get(std::string_view url) = 0;
     // Starts a TCP connection to host:port (port 0: `host` is a bookmark name), closing any earlier job; kOk or an error.
     virtual std::uint8_t tcp_open(std::string_view host, std::uint16_t port) = 0;
+    // Accepts one TCP client on `port`, closing any earlier job: kBusy until it connects, then as after tcp_open();
+    // more clients are refused. Hosts without a TCP server keep this default (PROTOKOLL.md, LISTEN).
+    virtual std::uint8_t tcp_listen(std::uint16_t port) {
+        (void)port;
+        return status::kErrUnknown;
+    }
     // Queues bytes for the TCP connection, also while it is still connecting; status::kOk, kNone (no TCP job),
     // kBusy (the send queue is full) or an error code.
     virtual std::uint8_t tcp_send(const std::uint8_t* data, std::size_t size) = 0;

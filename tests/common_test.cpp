@@ -43,7 +43,7 @@ struct FakeOut final : LineOut {
     void set_skew(int us) override { skew = us; }
 };
 
-struct FakeNet final : Network {
+struct FakeNet : Network {
     enum class Kind { None, Http, Tcp };
     Kind kind = Kind::None;
     std::string body;
@@ -135,6 +135,16 @@ struct FakeNet final : Network {
     }
     std::int64_t content_length() const override { return -1; }
     void close() override { kind = Kind::None; }
+};
+
+// A host with a TCP server: LISTEN starts a TCP job like OPEN
+struct FakeListenNet final : FakeNet {
+    std::uint8_t tcp_listen(std::uint16_t p) override {
+        start(Kind::Tcp);
+        host.clear();
+        port = p;
+        return status::kOk;
+    }
 };
 
 std::vector<std::uint8_t> request(std::uint8_t ctrl, const std::string& data = {}) {
@@ -265,12 +275,12 @@ void test_hayes_commands() {
     CHECK(term(hayes, 0, "ATV1Q1\r").empty());
     CHECK(term(hayes, 0, "ATQ0\r") == "\r\nOK\r\n");
     CHECK(term(hayes, 0, "hello\r").empty());
-    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 2\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 3\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATI2\r") == "\r\n192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATE1\r") == "\r\nOK\r\n");
     // Backspace takes a character back, A/ repeats the last line
-    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n2\r\n\r\nOK\r\n");
-    CHECK(term(hayes, 0, "A/") == "A/\r\r\n2\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n3\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "A/") == "A/\r\r\n3\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATW\"home,secret\"\r") == "ATW\"home,secret\"\r\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATWnocomma\r") == "ATWnocomma\r\r\nERROR\r\n");
     CHECK(term(hayes, 0, "ATDnoport\r") == "ATDnoport\r\r\nNO CARRIER\r\n");
@@ -427,6 +437,35 @@ void test_modem_tcp() {
     CHECK(net.kind == FakeNet::Kind::None);
     reply = ask(modem, out, now, request(cmd::kSend, "late"));
     CHECK(reply[1] == status::kNone);
+}
+
+void test_modem_listen() {
+    FakeOut out;
+    FakeListenNet net;
+    Modem modem(out, &net);
+    std::uint64_t now = 0;
+    auto reply = ask(modem, out, now, request(cmd::kListen));
+    CHECK(reply[1] == status::kOk && net.kind == FakeNet::Kind::Tcp && net.port == kDefaultListenPort);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kListen, std::string("\x39\x05", 2)));
+    CHECK(reply[1] == (kToggleBit | status::kOk) && net.port == 1337);
+    reply = ask(modem, out, now, request(cmd::kListen, std::string("\0\0", 2)));
+    CHECK(reply[1] == status::kOk && net.port == kDefaultListenPort);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kListen, "x"));
+    CHECK(reply[1] == (kToggleBit | status::kErrParam));
+    // Waiting for the client
+    reply = ask(modem, out, now, request(cmd::kNext));
+    CHECK(reply[1] == status::kBusy);
+    net.done = true;
+    net.body = "hi";
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kNext));
+    CHECK(reply[0] == 2 && reply[1] == (kToggleBit | status::kData));
+    reply = ask(modem, out, now, request(cmd::kSend, "ok"));
+    CHECK(reply[1] == status::kOk && net.sent == "ok");
+    // A host without a TCP server
+    FakeNet plain;
+    Modem old(out, &plain);
+    reply = ask(old, out, now, request(cmd::kListen));
+    CHECK(reply[1] == status::kErrUnknown);
 }
 
 std::string text_of(const std::vector<std::uint8_t>& reply) {
@@ -610,6 +649,7 @@ int main() {
     test_hayes_full_queue();
     test_hayes_fetch();
     test_modem_tcp();
+    test_modem_listen();
     test_bench();
     test_speed();
     if (failures) {

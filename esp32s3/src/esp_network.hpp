@@ -4,6 +4,8 @@
 #pragma once
 
 #include <Arduino.h>
+#include <NetworkClient.h>
+#include <NetworkServer.h>
 
 #include <atomic>
 #include <deque>
@@ -34,6 +36,7 @@ public:
     bool wifi_join(std::string_view ssid, std::string_view password) override;
     std::uint8_t http_get(std::string_view url) override;
     std::uint8_t tcp_open(std::string_view host, std::uint16_t port) override;
+    std::uint8_t tcp_listen(std::uint16_t port) override;
     std::uint8_t tcp_send(const std::uint8_t* data, std::size_t size) override;
     std::uint8_t next(std::vector<std::uint8_t>& out, std::size_t max, std::uint16_t& detail) override;
     std::uint8_t job_state() const override;
@@ -47,6 +50,9 @@ private:
     void start_job(bool tcp);
     void run_job(std::uint32_t id, const std::string& url);
     void run_tcp(std::uint32_t id, const std::string& host, std::uint16_t port);
+    void run_listen(std::uint32_t id, std::uint16_t port);
+    // Moves bytes both ways until the job ends or the peer closes; a listening server's new clients are refused
+    void pump(std::uint32_t id, NetworkClient& client, NetworkServer* server);
     void fail(std::uint32_t id, std::uint8_t code, std::uint16_t http_status = 0);
     bool current(std::uint32_t id) const { return id == job_id_; }
 
@@ -59,6 +65,7 @@ private:
     std::uint32_t job_id_ = 0;
     bool job_ = false;
     bool tcp_ = false;
+    bool listen_ = false;    // TCP: waits for a client instead of connecting
     bool connected_ = false; // TCP: the connection is up
     bool started_ = false;   // the task took the job
     bool finished_ = false;

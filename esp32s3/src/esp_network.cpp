@@ -49,6 +49,9 @@ std::string EspNetwork::describe() const {
         return {};
     }
     const char* state = error_ ? ", hiba" : finished_ ? ", vége" : "";
+    if (listen_) {
+        return "LISTEN :" + std::to_string(port_) + (connected_ ? ", kliens: " + host_ : ", vár") + state;
+    }
     return tcp_ ? "TCP " + host_ + ":" + std::to_string(port_) + state : "GET " + url_ + state;
 }
 
@@ -101,6 +104,26 @@ std::uint8_t EspNetwork::tcp_open(std::string_view host, std::uint16_t port) {
     return st::kOk;
 }
 
+std::uint8_t EspNetwork::tcp_listen(std::uint16_t port) {
+    if (port == 0) {
+        ++errors_;
+        return st::kErrParam;
+    }
+    if (!wifi_connected()) {
+        ++errors_;
+        return st::kErrNoWifi;
+    }
+    {
+        Lock lock(mutex_);
+        start_job(true);
+        listen_ = true;
+        host_.clear();
+        port_ = port;
+    }
+    xTaskNotifyGive(task_);
+    return st::kOk;
+}
+
 std::uint8_t EspNetwork::tcp_send(const std::uint8_t* data, std::size_t size) {
     Lock lock(mutex_);
     if (!job_ || !tcp_) {
@@ -123,6 +146,7 @@ void EspNetwork::start_job(bool tcp) {
     ++job_id_;
     job_ = true;
     tcp_ = tcp;
+    listen_ = false;
     connected_ = false;
     started_ = false;
     finished_ = false;
@@ -207,6 +231,7 @@ void EspNetwork::task() {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         std::uint32_t id;
         bool tcp;
+        bool listen;
         std::string target;
         std::uint16_t port;
         {
@@ -217,10 +242,13 @@ void EspNetwork::task() {
             started_ = true;
             id = job_id_;
             tcp = tcp_;
+            listen = listen_;
             target = tcp ? host_ : url_;
             port = port_;
         }
-        if (tcp) {
+        if (listen) {
+            run_listen(id, port);
+        } else if (tcp) {
             run_tcp(id, target, port);
         } else {
             run_job(id, target);
@@ -331,9 +359,46 @@ void EspNetwork::run_tcp(std::uint32_t id, const std::string& host, std::uint16_
         fail(id, st::kErrConnect);
         return;
     }
+    pump(id, client, nullptr);
+}
+
+void EspNetwork::run_listen(std::uint32_t id, std::uint16_t port) {
+    NetworkServer server(port, 1);
+    server.begin();
+    server.setNoDelay(true);
+    NetworkClient client;
+    while (!client) {
+        {
+            Lock lock(mutex_);
+            if (!current(id)) {
+                server.end();
+                return;
+            }
+        }
+        if (server.hasClient()) {
+            client = server.accept();
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    {
+        Lock lock(mutex_);
+        if (current(id)) {
+            host_ = client.remoteIP().toString().c_str();
+        }
+    }
+    pump(id, client, &server);
+    server.end();
+}
+
+void EspNetwork::pump(std::uint32_t id, NetworkClient& client, NetworkServer* server) {
     client.setNoDelay(true);
     std::uint8_t chunk[512];
     for (bool first = true;; first = false) {
+        if (server && server->hasClient()) {
+            NetworkClient extra = server->accept();
+            extra.stop();
+        }
         std::size_t out = 0;
         std::size_t room;
         {
