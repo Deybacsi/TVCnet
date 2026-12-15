@@ -29,7 +29,7 @@ A TVC szoftverből billenti a motorbitet, mint egy UART adó:
 |---|---|
 | sebesség | 2400 baud: egy bit 417 µs, 3,125 MHz-en 1302 órajel (0-s mód; a gyorsabbak: [Sebességmódok](#sebességmódok)) |
 | formátum | 8N1: start bit, 8 adatbit (LSB először), stop bit |
-| bit | `OUT (05h)` b7 (bal oldali aljzat, hátulról nézve; CH12) vagy b6 (jobb oldali aljzat; CH13) |
+| bit | `OUT (05h)` b6 (jobb oldali aljzat, hátulról nézve; CH13); a példaprogramok ezt használják. A b7 a bal oldali aljzat (CH12). |
 
 - **A logika fordított:** ha a bitbe 1-et írsz, a vonal 0 V lesz (bekapcsol a motor tranzisztora). Ezért:
   - nyugalomban és a stop bitnél 0-t írj (a RESET utáni állapot is ez);
@@ -248,6 +248,8 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
   - egy billentyű megszakítja a tárcsázást;
   - több mint 4096 elküldetlen byte gyűlt össze.
 - Online módban a begépelt byte nem vész el, ha a TVCnet küldési sora tele van: vár, és sorrendben megy ki a következő `TERM`-ekkel.
+- Az `ATD` csak `host:port` (vagy port nélkül könyvjelző név) alakot ért, URL-t nem: `ATDhttp://example.com` hiba (ERROR), `ATDhttp://example.com:80` pedig NO CARRIER, mert a host a kettőspontig tart (`http://example.com`), és azt a DNS nem találja. Weboldalhoz az `AT&G` való.
+- Online módban a TVCnet semmit nem ír át: az ENTER csak CR-t (0Dh) küld, LF-et nem, és helyi visszhang sincs (a túloldal szokott visszhangozni). Egy telnet BBS így működik; egy webszerver (80-as port) `CONNECT` után nem küld semmit, és egy begépelt HTTP kérést sem fogad el CR+LF nélkül.
 - A Telnet vezérlő byte-okat (FFh ...) a TVCnet nem dolgozza fel, azokat a TVC program kapja.
 - A `+++` előtti és utáni csendet a TVCnet a TVC-ből jövő adaton méri; az üres `TERM` lekérdezések nem számítanak bele.
 

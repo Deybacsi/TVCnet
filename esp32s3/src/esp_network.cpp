@@ -64,6 +64,32 @@ std::uint8_t EspNetwork::http_get(std::string_view url) {
         ++errors_;
         return st::kErrParam;
     }
+    if (local_handler_ && url.rfind(kLocalPrefix, 0) == 0) {
+        const std::uint8_t* data = nullptr;
+        std::size_t size = 0;
+        std::string text;
+        const bool found = local_handler_(url.substr(kLocalPrefix.size() - 1), data, size, text);
+        Lock lock(mutex_);
+        start_job(false);
+        url_.assign(url);
+        started_ = true;
+        if (!found) {
+            ++errors_;
+            error_ = st::kErrHttp;
+            http_status_ = 404;
+            return st::kOk;
+        }
+        if (!data) {
+            local_text_ = std::move(text);
+            data = reinterpret_cast<const std::uint8_t*>(local_text_.data());
+            size = local_text_.size();
+        }
+        local_data_ = data;
+        local_size_ = size;
+        length_ = static_cast<std::int64_t>(size);
+        finished_ = true;
+        return st::kOk;
+    }
     if (!wifi_connected()) {
         ++errors_;
         return st::kErrNoWifi;
@@ -155,6 +181,9 @@ void EspNetwork::start_job(bool tcp) {
     length_ = -1;
     buffer_.clear();
     send_.clear();
+    local_data_ = nullptr;
+    local_size_ = 0;
+    local_pos_ = 0;
 }
 
 void EspNetwork::fail(std::uint32_t id, std::uint8_t code, std::uint16_t http_status) {
@@ -171,6 +200,17 @@ std::uint8_t EspNetwork::next(std::vector<std::uint8_t>& out, std::size_t max, s
     Lock lock(mutex_);
     if (!job_) {
         return st::kNone;
+    }
+    if (local_data_) {
+        const std::size_t n = std::min(max, local_size_ - local_pos_);
+        out.assign(local_data_ + local_pos_, local_data_ + local_pos_ + n);
+        local_pos_ += n;
+        if (local_pos_ < local_size_) {
+            return st::kData;
+        }
+        job_ = false;
+        local_data_ = nullptr;
+        return st::kEnd;
     }
     if (buffer_.empty()) {
         if (error_) {
@@ -199,6 +239,9 @@ std::uint8_t EspNetwork::job_state() const {
     if (!job_) {
         return st::kNone;
     }
+    if (local_data_) {
+        return local_pos_ < local_size_ ? st::kData : st::kEnd;
+    }
     if (!buffer_.empty()) {
         return st::kData;
     }
@@ -222,6 +265,7 @@ void EspNetwork::close() {
     job_ = false;
     buffer_.clear();
     send_.clear();
+    local_data_ = nullptr;
 }
 
 void EspNetwork::task_entry(void* self) { static_cast<EspNetwork*>(self)->task(); }

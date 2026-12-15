@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
-; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in the left tape socket seen from the back (CH12, 05h b7).
+; TVCnet from the TVC side (PROTOKOLL.md), for sjasmplus: TVCnet in the right tape socket seen from the back (CH13, 05h b6).
 ; tn_speed picks the line speed: 0 = 2400 baud / T = 250 us, 1 = 9384 baud / T = 100 us, 2 = 18064 baud / T = 50 us.
 ; Interrupts must be off while tn_cmd runs (the timing is counted in T-states at 3.125 MHz, code outside video RAM).
 ;   tn_cmd: A = command code, HL = data, B = its length (0-255)
@@ -157,7 +157,7 @@ tn_byte:
         ld a,(TN_PORT05)
         and 3Fh
         ld d,a                  ; line high
-        or 80h
+        or 40h
         ld e,a                  ; line low
         ld a,e
         out (05h),a             ; start bit

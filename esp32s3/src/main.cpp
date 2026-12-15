@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // TVCnet, the TVC tape-port WiFi module (PROTOKOLL.md): the motor line is a UART into GPIO1, the replies go out on GPIO2.
 // An edge interrupt on GPIO1 finds each request's speed and switches the UART to it (speed.hpp).
+// When the ROM's LOAD holds the motor on, GPIO2 plays the boot menu or a program as a tape (tape_player.hpp).
 // Status, log and settings: http://tvcnet.local, or http://10.0.0.1 on the TVCnet setup network (web_ui.hpp).
 #include <Arduino.h>
 #include <WiFi.h>
@@ -16,8 +17,10 @@
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
 #include "ota.hpp"
+#include "programs.hpp"
 #include "rmt_line.hpp"
 #include "status_led.hpp"
+#include "tape_player.hpp"
 #include "tvcnet/modem.hpp"
 #include "web_ui.hpp"
 #include "wifi_manager.hpp"
@@ -39,7 +42,9 @@ std::atomic<std::uint64_t> last_request_us{0};
 std::atomic<std::uint64_t> last_activity_us{0};  // a request or a reply on the tape port
 Ota ota(ring_log);
 StatusLed led(wifi, modem, network, ota, last_activity_us);
-WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, last_request_us});
+Programs programs;
+TapePlayer tape(line, programs, ring_log);
+WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, programs, last_request_us});
 
 bool motor_level() { return (REG_READ(GPIO_IN_REG) >> kMotorPin) & 1; }
 
@@ -66,6 +71,7 @@ struct Burst {
 Burst burst;
 bool burst_open = false;
 std::uint64_t request_start_us = 0;  // the last falling edge after a quiet line
+std::uint64_t last_motor_edge_us = 0;  // any edge; the tape player needs the line quiet, not just sampled low
 
 // A request's first A5h at speed 1 or 2 is lost to the switch; the TVC sends it twice
 void IRAM_ATTR on_motor_edge() {
@@ -81,6 +87,7 @@ void IRAM_ATTR on_motor_edge() {
             request_start_us = now;
         }
     }
+    last_motor_edge_us = now;
     ++burst.edges;
     if (burst.edges == 2 && burst.falling_start && high) {
         burst.first_low_us = static_cast<std::uint32_t>(now - burst.start_us);
@@ -266,6 +273,11 @@ void setup() {
     });
     pinMode(kBootPin, INPUT_PULLUP);
     bookmarks.load();
+    programs.begin();
+    network.set_local([](std::string_view path, const std::uint8_t*& data, std::size_t& size, std::string& text) {
+        const std::string ssid = wifi.connected() ? WiFi.SSID().c_str() : "";
+        return programs.local(path, ssid, data, size, text);
+    });
     wifi.begin();
     led.begin();
     network.begin();
@@ -285,7 +297,19 @@ void loop() {
     }
     rx_log.idle(esp_timer_get_time());
     log_burst();
-    modem.poll(esp_timer_get_time());
+    {
+        portENTER_CRITICAL(&speed_mux);
+        const std::uint64_t now = esp_timer_get_time();
+        const bool low = !motor_level();
+        const std::uint64_t quiet = now - last_motor_edge_us;
+        portEXIT_CRITICAL(&speed_mux);
+        tape.poll(now, low, quiet, !line.sending());
+    }
+    if (tape.playing()) {
+        last_activity_us = esp_timer_get_time();
+    } else {
+        modem.poll(esp_timer_get_time());
+    }
     log_reply();
     if (line.sending()) {
         last_activity_us = esp_timer_get_time();

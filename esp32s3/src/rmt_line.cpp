@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "rmt_line.hpp"
 
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 
 #include <algorithm>
@@ -53,6 +54,34 @@ void RmtLine::send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t 
     halves_ = halfperiods.size();
     first_half_ = halfperiods.front();
     rmtWriteAsync(pin_, symbols_.data(), symbols_.size());
+}
+
+bool RmtLine::send_tape(const tvcnet::tape::Block& block, unsigned leader) {
+    std::size_t count = 0;
+    tvcnet::tape::for_each_period(block, leader, [&count](std::uint32_t) { ++count; });
+    heap_caps_free(tape_);
+    // Internal RAM as in the tape test on the real TVC; PSRAM only for a block too big for it
+    tape_ = static_cast<rmt_data_t*>(heap_caps_malloc(count * sizeof(rmt_data_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (!tape_) {
+        tape_ = static_cast<rmt_data_t*>(heap_caps_malloc(count * sizeof(rmt_data_t), MALLOC_CAP_SPIRAM));
+    }
+    if (!tape_) {
+        return false;
+    }
+    // Each period leaves the line where it was, so the reply code's level bookkeeping stays right
+    std::size_t i = 0;
+    tvcnet::tape::for_each_period(block, leader, [this, &i](std::uint32_t half) {
+        tape_[i].duration0 = half;
+        tape_[i].level0 = !level_;
+        tape_[i].duration1 = half;
+        tape_[i].level1 = level_;
+        ++i;
+    });
+    rmtSetEOT(pin_, level_ ? HIGH : LOW);
+    started_us_ = esp_timer_get_time();
+    halves_ = 2 * count;
+    first_half_ = tvcnet::tape::kLeaderHalf;
+    return rmtWriteAsync(pin_, tape_, count);
 }
 
 bool RmtLine::sending() const { return !rmtTransmitCompleted(pin_); }

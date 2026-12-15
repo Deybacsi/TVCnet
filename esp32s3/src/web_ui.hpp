@@ -14,6 +14,7 @@
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
 #include "ota.hpp"
+#include "programs.hpp"
 #include "rmt_line.hpp"
 #include "status_led.hpp"
 #include "tvcnet/hal.hpp"
@@ -43,6 +44,7 @@ struct WebParts {
     Bookmarks& bookmarks;
     StatusLed& led;
     Ota& ota;
+    Programs& programs;
     const std::atomic<std::uint64_t>& last_request_us;  // esp_timer time of the last request, 0: none yet
 };
 

@@ -42,7 +42,7 @@ calib:  di
         ld a,(PARAM+1)
         ld e,a
 .loop:  ld a,d                  ; 13 * E + 49 T per edge
-        xor 80h
+        xor 40h
         ld d,a
         out (05h),a
         ld b,e
@@ -52,7 +52,7 @@ calib:  di
         or l
         jp nz,.loop
         ld a,d
-        and 7Fh
+        and 0BFh
         out (05h),a
         jr .ok
 .bytes: ld bc,(PARAM+2)

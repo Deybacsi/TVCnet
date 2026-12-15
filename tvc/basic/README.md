@@ -1,6 +1,6 @@
 # TVC BASIC példák
 
-Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali magnó aljzatban van, a TVC hátulját nézve (CH12, 05h b7).
+Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a jobb oldali magnó aljzatban van, a TVC hátulját nézve (CH13, 05h b6).
 
 | Program | Mit csinál |
 |---|---|
@@ -23,7 +23,7 @@ Egyszerű BASIC programok a TVCnet kipróbálásához. A TVCnet a bal oldali mag
   - `GOSUB 8100`: kiírja a válasz adatát (CR és LF új sort ad).
   - `GOSUB 8200`: kiírja `N`-et szóközök nélkül.
   - `GOSUB 8300`: kiírja, hogyan lehet a WiFi-t telefonról beállítani (a TVCnet `TVCnet` nevű hálózata, `10.0.0.1`). A `PING`, a `GET` és a `TERM` WiFi nélkül, a `WIFI` sikertelen csatlakozás után hívja.
-  - `GOSUB 9000`: betölti a gépi kódot, és küld egy `PING`-et. `Y` a `tn_speed` címe; `PEEK(Y+1)` egy kérés után 8 mínusz az ismétlések száma.
+  - `GOSUB 9000`: kiírja a program nevét és hogy tölt (a DATA sorok POKE-olása több másodperc), betölti a gépi kódot, és küld egy `PING`-et. `Y` a `tn_speed` címe; `PEEK(Y+1)` egy kérés után 8 mínusz az ismétlések száma.
 - A TVC BASIC sajátosságai, amikre figyelni kell: a 18 karakternél hosszabb stringet dimenzionálni kell (`DIM U$*254`); az összefűzés jele a `&`; részstring: `A$(2:4)`; karakterkód: `ORD`; a `FOR I=1 TO 0` egyszer lefut.
 - A `TERM` lassú gépelést bír: az `INKEY$` csak egy leütést tárol, és hosszú kiírás közben a leütések elvesznek. Kilépés: CTRL+ESC; a nyitott kapcsolatot előbb `+++` és `ATH` bontja.
 - A WiFi hálózat nevében nem lehet vessző: a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól. A jelszóban lehet vessző, de ezt a `WIFI` programmal nem próbáltam ki. Telefonról, a TVCnet weboldalán ilyen korlát nincs.

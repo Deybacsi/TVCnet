@@ -55,8 +55,8 @@ A gépet nem kell megbontani. Elég egy DIN dugó, egy ESP modul és két ellen�
 
 1. **Húzd ki a TVC-ből!!**
 2. Töltsd fel a firmware-t USB-n (lásd [FIRMWARE.md](FIRMWARE.md)), aztán **húzd ki a PC-ből**.
-3. Kapcsold ki a TVC-t, és dugd a TVCnet-et a **bal oldali magnó aljzatba, a TVC hátulját nézve**.
-   A `tvc/` mappa példái mind a bal oldali aljzatot használják.
+3. Kapcsold ki a TVC-t, és dugd a TVCnet-et a **jobb oldali magnó aljzatba, a TVC hátulját nézve**.
+   A `tvc/` mappa példái mind a jobb oldali aljzatot használják (05h b6). A ROM `LOAD` parancsa is ennek az aljzatnak a motorját kapcsolja.
 4. A másik aljzatban ne legyen magnó: a két aljzat bemenete közös, egy lejátszó magnó jele összekeveredne a TVCnet válaszával.
 5. Kapcsold be a TVC-t, és töltsd be a `tvc/basic/` mappából a `PING` programot. Ha kiírja a protokoll verzióját, a bekötés jó.
 6. Utána a `WIFI` programmal add meg a WiFi hálózat nevét és jelszavát. A TVCnet elmenti ezeket, és bekapcsoláskor magától csatlakozik. A hálózat nevében nem lehet vessző, mert a `WIFI` parancs az első vesszőnél választja el a nevet a jelszótól. A jelszóban lehet vessző.

@@ -92,7 +92,7 @@ td.url{overflow-wrap:anywhere}
 </div></header>
 
 <nav><div class="wrap" id="tabs">
-<a href="#allapot">Állapot</a><a href="#wifi">WiFi</a><a href="#konyvjelzok">Könyvjelzők</a><a href="#naplo">Napló</a><a href="#rendszer">Rendszer</a>
+<a href="#allapot">Állapot</a><a href="#wifi">WiFi</a><a href="#konyvjelzok">Könyvjelzők</a><a href="#programok">Programok</a><a href="#naplo">Napló</a><a href="#rendszer">Rendszer</a>
 </div></nav>
 
 <main class="wrap">
@@ -150,6 +150,13 @@ td.url{overflow-wrap:anywhere}
 <p class="err" id="bm-err" hidden></p>
 </form>
 <p class="note">Azonos névvel mentve felülírja a régit. Legfeljebb 16 könyvjelző.</p>
+</section>
+
+<section id="programok" hidden>
+<h2>Mit töltsön be a LOAD</h2>
+<p class="note" style="margin:0 0 10px">A TVC-n a <span class="v">LOAD</span> ezt indítja el: a TVCnet magnóként egy kis betöltőt ad (kb. 6 s), az pedig a gyors vonalon hozza le a programot. A menüből a többi program is elindítható.</p>
+<ul class="list" id="prog"></ul>
+<p class="note">A TVCnet a jobb oldali magnó aljzatban legyen, a gép hátulját nézve. NanoSD kártyával a <span class="v">LOAD</span> előtt: <span class="v">POKE 2821,5:POKE 2829,5</span></p>
 </section>
 
 <section id="naplo" hidden>
@@ -294,6 +301,15 @@ else r.text().then(t=>{$('bm-err').textContent=t;$('bm-err').hidden=false;});
 });
 };
 
+function progs(){
+const p=d.prog,kb=s=>(s/1024).toFixed(1).replace('.',',')+' KB';
+const item=(f,n,dsc,s)=>'<li class="pick'+(p.load===f?' sel':'')+'" data-f="'+esc(f)+'" tabindex="0"><span aria-hidden="true">'+(p.load===f?'●':'○')+'</span><span class="grow"><b>'+esc(n)+'</b> <span class="tag">'+esc(dsc)+'</span></span><span class="tag">'+kb(s)+'</span></li>';
+setHTML('prog',item('','Menü','a TVCnet programjai, innen választható',p.menu)+p.l.map(x=>item(x.f,x.n,x.d,x.s)).join(''));
+}
+const pickProg=li=>{if(li)post('/api/load',{f:li.dataset.f}).then(poll);};
+$('prog').onclick=e=>pickProg(e.target.closest('li[data-f]'));
+$('prog').onkeydown=e=>{if(e.key==='Enter')pickProg(e.target.closest('li[data-f]'));};
+
 const logEl=$('log');
 function loadLog(){
 fetch('/api/log').then(r=>r.text()).then(t=>{
@@ -365,7 +381,7 @@ d=j;got=Date.now();offline=false;
 if(first&&d.net.ap&&!d.net.ok&&!location.hash)location.hash='#wifi';
 first=false;
 if(d.net.ap&&!d.net.ok&&!scanned&&!d.net.scanning)scan();
-status();wifi();marks();sys();
+status();wifi();marks();progs();sys();
 }).catch(()=>{
 offline=true;$('host').textContent='nincs kapcsolat';$('host').classList.add('off');
 if(joinSent){const res=$('join-res');res.className='result';res.innerHTML='<b>Az oldal elérhetetlenné vált.</b>A TVCnet valószínűleg átváltott a(z) '+esc(joinSent)+' hálózatra. Lépj át oda, és nyisd meg: <span class="v">http://tvcnet.local</span>';}

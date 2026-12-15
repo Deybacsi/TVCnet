@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <string>
 
 #include <freertos/FreeRTOS.h>
@@ -23,9 +24,16 @@ public:
     static constexpr std::size_t kBuffer = 32 * 1024;
     static constexpr std::size_t kSendQueue = 4096;
 
+    // A GET of http://127.0.0.1/<path>: data and size, or text; false: 404
+    using LocalHandler =
+        std::function<bool(std::string_view path, const std::uint8_t*& data, std::size_t& size, std::string& text)>;
+    static constexpr std::string_view kLocalPrefix = "http://127.0.0.1/";
+
     EspNetwork(WifiManager& wifi, const Bookmarks& bookmarks) : wifi_(wifi), bookmarks_(bookmarks) {}
     // Starts the job task; WifiManager::begin() comes first.
     void begin();
+    // GETs of kLocalPrefix go here, without WiFi; set before begin()
+    void set_local(LocalHandler handler) { local_handler_ = std::move(handler); }
     // The running job for the web page, e.g. "TCP bbs.example.org:23"; empty: none
     std::string describe() const;
     // Failed jobs and refused GET / OPEN requests since the start, for the status LED
@@ -58,6 +66,7 @@ private:
 
     WifiManager& wifi_;
     const Bookmarks& bookmarks_;
+    LocalHandler local_handler_;
     mutable SemaphoreHandle_t mutex_ = nullptr;
     std::atomic<std::uint32_t> errors_{0};
     TaskHandle_t task_ = nullptr;
@@ -77,4 +86,9 @@ private:
     std::uint16_t port_ = 0;
     std::deque<std::uint8_t> buffer_;
     std::deque<std::uint8_t> send_;
+    // A local GET's body: local_data_ points into flash or into local_text_; nullptr: not a local job
+    const std::uint8_t* local_data_ = nullptr;
+    std::size_t local_size_ = 0;
+    std::size_t local_pos_ = 0;
+    std::string local_text_;
 };

@@ -14,6 +14,7 @@
 #include "tvcnet/line_code.hpp"
 #include "tvcnet/modem.hpp"
 #include "tvcnet/speed.hpp"
+#include "tvcnet/tape.hpp"
 
 using namespace tvcnet;
 
@@ -638,7 +639,56 @@ void test_speed() {
     CHECK(modem.stats().bad_frames == bad + 1);
 }
 
+void test_tape() {
+    // A program CAS: 128-byte header, program header (type 01h, length 300, autorun FFh), 300 bytes
+    std::vector<std::uint8_t> cas(0x80, 0);
+    cas[0] = 0x11;
+    std::vector<std::uint8_t> head(16, 0);
+    head[1] = 0x01;
+    head[2] = 300 & 0xFF;
+    head[3] = 300 >> 8;
+    head[4] = 0xFF;
+    cas.insert(cas.end(), head.begin(), head.end());
+    for (int i = 0; i < 300; ++i) {
+        cas.push_back(static_cast<std::uint8_t>(i));
+    }
+    cas.push_back(0xEE);  // past the program header's length: dropped
+    tape::Program p;
+    CHECK(tape::from_cas(cas.data(), cas.size(), "auto", p));
+    CHECK(p.name == "AUTO");
+    CHECK(!p.buffered);
+    CHECK(p.autorun());
+    CHECK(p.data.size() == 300);
+    CHECK(!tape::from_cas(cas.data(), 0x80, "x", p));
+
+    tape::from_cas(cas.data(), cas.size(), "auto", p);
+    const auto b = tape::blocks(p);
+    CHECK(b.size() == 2);
+    // Header block: 00 6A FF 11 00 01, sector 0 with the name and the program header, not last
+    const std::vector<std::uint8_t> start = {0x00, 0x6A, 0xFF, 0x11, 0x00, 0x01, 0x00, 21, 4, 'A', 'U', 'T', 'O'};
+    CHECK(b[0].size() == 6 + 2 + 21 + 1 + 2);
+    CHECK(std::equal(start.begin(), start.end(), b[0].begin()));
+    CHECK(b[0][6 + 2 + 21] == 0x00);
+    // Data block: two sectors (256 + 44), the second one last; each sector's CRC covers it
+    CHECK(b[1].size() == 6 + (2 + 256 + 1 + 2) + (2 + 44 + 1 + 2));
+    CHECK(b[1][5] == 2 && b[1][6] == 1 && b[1][7] == 0 && b[1][6 + 261] == 2 && b[1][6 + 262] == 44);
+    CHECK(b[1][6 + 261 - 3] == 0x00 && b[1][b[1].size() - 3] == 0xFF);
+    const std::uint16_t first = tape::crc(0, b[1].data() + 1, 6 + 259 - 1);
+    CHECK(b[1][6 + 259] == (first & 0xFF) && b[1][6 + 260] == (first >> 8));
+    const std::uint16_t second = tape::crc(0, b[1].data() + 6 + 261, 2 + 44 + 1);
+    CHECK(b[1][b[1].size() - 2] == (second & 0xFF) && b[1][b[1].size() - 1] == (second >> 8));
+
+    // Periods: leader, sync, 8 per byte LSB first, trailer; both halves equal
+    const auto h = tape::halves(b[0], 100);
+    CHECK(h.size() == 2 * (100 + 1 + b[0].size() * 8 + tape::kTrailer));
+    CHECK(h[0] == tape::kLeaderHalf && h[1] == tape::kLeaderHalf && h[200] == tape::kSyncHalf);
+    CHECK(h[202] == tape::kZeroHalf);       // 00h
+    CHECK(h[202 + 16] == tape::kZeroHalf);  // 6Ah bit 0
+    CHECK(h[202 + 18] == tape::kOneHalf);   // 6Ah bit 1
+}
+
 int main() {
+    test_tape();
     test_line_code();
     test_frames();
     test_modem();

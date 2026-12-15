@@ -75,7 +75,9 @@ with tempfile.TemporaryDirectory() as work:
 
 for source in sorted((here / "src").glob("*.bas")):
     lines = {}
-    for line in source.read_text().splitlines() + helpers[PROGRAM_HELPER.get(source.name, "helper.asm")]:
+    # The DATA lines take a while to POKE: the program says what it is doing meanwhile
+    notice = f'9005 PRINT "{source.stem.upper()}: betoltes, kis turelmet"'  # one 32-column line
+    for line in source.read_text().splitlines() + helpers[PROGRAM_HELPER.get(source.name, "helper.asm")] + [notice]:
         number = int(line.split(" ", 1)[0])
         if number in lines:
             sys.exit(f"{source.name}: line {number} twice")

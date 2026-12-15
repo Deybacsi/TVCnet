@@ -9,7 +9,8 @@ add_library(tvcnet_common STATIC
     common/src/frame.cpp
     common/src/hayes.cpp
     common/src/line_code.cpp
-    common/src/modem.cpp)
+    common/src/modem.cpp
+    common/src/tape.cpp)
 target_include_directories(tvcnet_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/common/include)
 target_compile_features(tvcnet_common PUBLIC cxx_std_17)
 set_target_properties(tvcnet_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -23,4 +24,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         target_compile_options(tvcnet_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME common COMMAND tvcnet_tests)
+    add_executable(tape_wav tests/tape_wav.cpp)
+    target_link_libraries(tape_wav PRIVATE tvcnet_common)
 endif()

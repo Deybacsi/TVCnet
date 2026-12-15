@@ -156,6 +156,14 @@ void WebUi::begin() {
         ok();
     });
     server_.on("/api/tz", HTTP_POST, [this] { post_timezone(); });
+    server_.on("/api/load", HTTP_POST, [this] {
+        if (!p_.programs.set_load_target(server_.arg("f").c_str())) {
+            server_.send(400, "text/plain; charset=utf-8", "Nincs ilyen program.");
+            return;
+        }
+        p_.log.line(("Web: LOAD plays " + std::string(p_.programs.load_target().file)).c_str());
+        ok();
+    });
     server_.on("/api/led", HTTP_POST, [this] {
         p_.led.set(static_cast<std::uint8_t>(server_.arg("b").toInt()), server_.arg("a") == "1");
         ok();
@@ -270,6 +278,14 @@ void WebUi::status() {
         marks += (marks.empty() ? "{" : ",{") + field("n", json(b.name)) + "," + field("t", b.tcp ? 1 : 0) + "," +
                  field("u", json(b.target)) + "}";
     }
+    std::string progs;
+    for (std::size_t i = 0; i < p_.programs.count(); ++i) {
+        const BuiltinProgram& p = p_.programs.at(i);
+        progs += (progs.empty() ? "{" : ",{") + field("f", json(p.file)) + "," + field("n", json(p.title)) + "," +
+                 field("d", json(p.about)) + "," + field("s", static_cast<long long>(p.size())) + "}";
+    }
+    const BuiltinProgram& target = p_.programs.load_target();
+    const std::string load = &target == &p_.programs.menu() ? "" : target.file;
     std::string zones;
     for (const TimeZone& z : kZones) {
         zones += (zones.empty() ? "" : ",") + json(z.name);
@@ -306,7 +322,9 @@ void WebUi::status() {
            field("last", last_us ? static_cast<long long>((now_us - last_us) / 1000000) : -1) + "," +
            field("job", json(p_.network.describe())) + "}";
     out += "," + field("time", json(clock)) + "," + field("tz", json(tz_)) + "," + field("tzs", "[" + zones + "]") +
-           "," + field("bm", "[" + marks + "]") + ",\"led\":{" + field("b", p_.led.level()) + "," +
+           "," + field("bm", "[" + marks + "]") + ",\"prog\":{" + field("load", json(load)) + "," +
+           field("menu", static_cast<long long>(p_.programs.menu().size())) + "," + field("l", "[" + progs + "]") +
+           "}" + ",\"led\":{" + field("b", p_.led.level()) + "," +
            field("a", p_.led.activity() ? 1 : 0) + "}";
     out += ",\"ota\":{" + field("s", static_cast<int>(ota.state)) + "," + field("p", ota.percent) + "," +
            field("t", json(ota.target)) + "," + field("e", json(ota.error)) + "," + field("rel", "[" + releases + "]") +
