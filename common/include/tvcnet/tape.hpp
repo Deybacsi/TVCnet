@@ -11,11 +11,11 @@
 
 namespace tvcnet::tape {
 
-// Half periods in microseconds; every period is one high and one low half of the same length
-constexpr std::uint32_t kLeaderHalf = 235;  // 470 us, 2128 Hz
-constexpr std::uint32_t kSyncHalf = 368;    // 736 us
-constexpr std::uint32_t kZeroHalf = 276;    // 552 us
-constexpr std::uint32_t kOneHalf = 194;     // 388 us
+// Half periods in microseconds, faster than the ROM's SAVE (470/736/552/388 us); every period has two equal halves
+constexpr std::uint32_t kLeaderHalf = 170;  // 340 us; the ROM's LOAD needs at least 304
+constexpr std::uint32_t kSyncHalf = 368;    // 736 us, as the ROM's SAVE
+constexpr std::uint32_t kZeroHalf = 195;    // 390 us; with this leader the ROM's LOAD needs at least 365
+constexpr std::uint32_t kOneHalf = 130;     // 260 us; the ROM's LOAD needs at least 230
 
 constexpr unsigned kSaveHeaderLeader = 10240;  // the ROM's SAVE
 constexpr unsigned kSaveDataLeader = 5120;
