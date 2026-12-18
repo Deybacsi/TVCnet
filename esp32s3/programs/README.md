@@ -22,12 +22,12 @@ A `/programs` válasza soronként: `TVCnet;<firmware verzió>;<WiFi neve>;<jeler
 
 Amelyik program nem fér el a menü mellett a memóriában (16 KB felett), azt a ROM `LOAD`-ja tölti be: a menü lekéri a `http://127.0.0.1/tape/NÉV.CAS` címet (a válasz `OK`, vagy 404), erre a TVCnet a következő `LOAD`-ra ezt a programot játssza le a `BOOT.CAS` helyett, AUTORUN-nal, ha az 10 másodpercen belül megjön; a menü pedig egy `10 LOAD` BASIC programként indítja el a `LOAD`-ot. Ez kb. 362 byte/s (20 KB 56 s, 40 KB 109 s), és a program a menü helyére is tölthet, így csak a gép szabad memóriája a határ. Ha a motor lejátszás közben 100 ms-ra kikapcsol (ESC), a TVCnet leállítja a lejátszást, és legfeljebb 3 s múlva újra válaszol.
 
-A menü az órát maga lépteti a TVC 50 Hz-es megszakításából, és csak indulásnál, éjfélkor és az R billentyűre kéri le újra.
+A menü az órát maga lépteti a TVC képkocka-megszakításából (20,096 ms), és csak indulásnál, éjfélkor és az R billentyűre kéri le újra.
 
 A beépített programok után a TVCnet flash fájltárolójának `.CAS` fájljai jönnek (legfeljebb 8, a menü 12 programot mutat): a név a fájlnév `.CAS` nélkül, a leírás „Saját program (flash)”. A `/cas/NÉV.CAS` ezeket is kiszolgálja (legfeljebb 48 KB-ig). A menüben csak az első 9 sornak van száma, a többit a nyilakkal lehet kiválasztani. A tárolóba a PC tölt fel (`pcnet --drive flash put`, vagy a weboldal API-ja), vagy egy TVC program a `FWRITE` paranccsal ([PROTOKOLL.md](../../PROTOKOLL.md#fájltároló-flist-fread-fwrite-fdel)).
 
 ## Korlátok
 
-- A betöltő a programot a 2200h és a 7F00h közé tölti le: a weboldalon választott LOAD cél így legfeljebb kb. 23,5 KB lehet. A menü a gyors vonalon a saját vége és a 8000h közé tölt: a 16 384 byte-nál nagyobb CAS fájl már a ROM `LOAD`-jával jön (a `PCNET.CAS` 16 176 byte, 208 byte-tal a határ alatt). Ez a 32k-s gépen is így megy.
+- A betöltő a programot a 2200h és a 7F00h közé tölti le: a weboldalon választott LOAD cél így legfeljebb kb. 23,5 KB lehet. A menü a gyors vonalon a saját vége és a 8000h közé tölt: a 16 213 byte-nál nagyobb CAS fájl már a ROM `LOAD`-jával jön (a `PCNET.CAS` 16 176 byte, 37 byte-tal a határ alatt). Ez a 32k-s gépen is így megy.
 - A freeTVC-ben kipróbálva a 32k-1.2, 64k-1.2, 64k+-2.1 és 64k+-2.2 géppel. Az orosz 64k+ ROM-mal (MAME `tvc64pru`) nem, mert a képe nincs meg; ha abban a LOAD ugyanígy néz ki, azzal is megy.
 - NanoSD kártyával a `LOAD` a kártyára megy; előtte `POKE 2821,5:POKE 2829,5`.

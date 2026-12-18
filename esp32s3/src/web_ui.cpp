@@ -6,7 +6,9 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#include <uri/UriBraces.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 
@@ -20,6 +22,7 @@
 namespace {
 
 constexpr const char* kPrefs = "tvcnet";
+constexpr const char* kTvcBusy = "A TVC éppen magnóként tölt be, próbáld újra később.";
 
 struct TimeZone {
     const char* name;
@@ -190,7 +193,7 @@ void WebUi::begin() {
     });
     server_.on("/api/files", HTTP_GET, [this] { files_list(); });
     server_.on("/api/file", HTTP_GET, [this] { file_get(); });
-    server_.on("/api/file", HTTP_POST, [this] { file_upload_done(); }, [this] { file_upload_body(); });
+    server_.on(UriBraces("/api/file/{}"), HTTP_PUT, [this] { file_upload_done(); }, [this] { file_upload_body(); });
     server_.on("/api/file/delete", HTTP_POST, [this] { file_delete(); });
     server_.on("/log", HTTP_GET, [this] {
         server_.sendHeader("Location", "/#naplo");
@@ -378,10 +381,46 @@ void WebUi::post_update() {
     ok();
 }
 
-bool WebUi::tvc_busy() const {
-    constexpr std::uint64_t kQuietUs = 2000000;
-    const std::uint64_t last = p_.last_activity_us.load();
-    return p_.line.sending() || (last != 0 && esp_timer_get_time() - last < kQuietUs);
+bool WebUi::wait_for_gap() const {
+    constexpr std::int64_t kQuietUs = 2000000;
+    constexpr std::uint32_t kPatienceMs = 5000;
+    bool was_sending = p_.line.sending();
+    for (const std::uint32_t start = millis(); millis() - start < kPatienceMs; delay(1)) {
+        if (p_.tape.playing()) {
+            return false;
+        }
+        const bool sending = p_.line.sending();
+        const std::int64_t last = static_cast<std::int64_t>(p_.last_activity_us.load());
+        if (!sending && (was_sending || last == 0 || esp_timer_get_time() - last >= kQuietUs)) {
+            return true;
+        }
+        was_sending = sending;
+    }
+    return false;
+}
+
+std::uint8_t WebUi::write_in_gaps(const std::string& name, const std::vector<std::uint8_t>& data) {
+    constexpr std::size_t kSector = 4096;
+    const std::int64_t old = p_.files.size(name);
+    if (data.size() > p_.files.free_bytes() + static_cast<std::size_t>(old > 0 ? old : 0)) {
+        return tvcnet::status::kErrFull;
+    }
+    std::size_t at = 0;
+    do {
+        std::uint8_t st = tvcnet::status::kBusy;
+        const std::size_t size = std::min(kSector, data.size() - at);
+        if (wait_for_gap()) {
+            st = p_.files.write(name, at, data.data() + at, size);
+        }
+        if (st != tvcnet::status::kOk) {
+            if (at > 0 || st != tvcnet::status::kBusy) {
+                p_.files.remove(name);
+            }
+            return st;
+        }
+        at += size;
+    } while (at < data.size());
+    return tvcnet::status::kOk;
 }
 
 void WebUi::files_list() {
@@ -426,7 +465,7 @@ void WebUi::file_upload_body() {
 }
 
 void WebUi::file_upload_done() {
-    const std::string name = server_.arg("name").c_str();
+    const std::string name = WebServer::urlDecode(server_.pathArg(0)).c_str();
     std::vector<std::uint8_t> data;
     data.swap(upload_);
     const bool whole = upload_ok_;
@@ -439,15 +478,15 @@ void WebUi::file_upload_done() {
         server_.send(503, "text/plain; charset=utf-8", "Nincs fájlrendszer a flash-en.");
         return;
     }
-    if (tvc_busy()) {
-        server_.send(409, "text/plain; charset=utf-8", "A TVC éppen a TVCnet-tel beszél, próbáld újra később.");
-        return;
-    }
     if (!whole) {
         server_.send(413, "text/plain; charset=utf-8", "A fájl nem fér el.");
         return;
     }
-    const std::uint8_t st = p_.files.write(name, 0, data.data(), data.size());
+    const std::uint8_t st = write_in_gaps(name, data);
+    if (st == tvcnet::status::kBusy) {
+        server_.send(409, "text/plain; charset=utf-8", kTvcBusy);
+        return;
+    }
     if (st == tvcnet::status::kErrFull) {
         server_.send(413, "text/plain; charset=utf-8", "A fájl nem fér el.");
         return;
@@ -462,8 +501,8 @@ void WebUi::file_upload_done() {
 
 void WebUi::file_delete() {
     const std::string name = server_.arg("name").c_str();
-    if (tvc_busy()) {
-        server_.send(409, "text/plain; charset=utf-8", "A TVC éppen a TVCnet-tel beszél, próbáld újra később.");
+    if (!wait_for_gap()) {
+        server_.send(409, "text/plain; charset=utf-8", kTvcBusy);
         return;
     }
     if (!tvcnet::valid_file_name(name) || !p_.files.remove(name)) {

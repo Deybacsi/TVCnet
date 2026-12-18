@@ -4,6 +4,7 @@
 // after a gap if it stays on. The motor going off stops the block.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -37,7 +38,7 @@ private:
     std::string queued_file_;
     std::uint64_t queued_until_ = 0;
     std::size_t position_ = 0;  // the next block
-    bool playing_ = false;
+    std::atomic<bool> playing_{false};  // the web task reads it too
     bool stopped_ = false;  // the motor went off during the block
     bool armed_ = true;     // the motor was off since the last whole file
     std::uint64_t gap_until_ = 0;  // the next block waits until then

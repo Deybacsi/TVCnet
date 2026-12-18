@@ -47,8 +47,8 @@ StatusLed led(wifi, modem, network, ota, last_activity_us);
 Programs programs;
 FlashFiles files;
 TapePlayer tape(line, programs, ring_log);
-WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, programs, files, last_request_us,
-           last_activity_us});
+WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, programs, files, tape,
+           last_request_us, last_activity_us});
 
 bool motor_level() { return (REG_READ(GPIO_IN_REG) >> kMotorPin) & 1; }
 

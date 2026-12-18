@@ -18,6 +18,7 @@
 #include "programs.hpp"
 #include "rmt_line.hpp"
 #include "status_led.hpp"
+#include "tape_player.hpp"
 #include "tvcnet/hal.hpp"
 #include "tvcnet/modem.hpp"
 #include "wifi_manager.hpp"
@@ -47,6 +48,7 @@ struct WebParts {
     Ota& ota;
     Programs& programs;
     FlashFiles& files;
+    const TapePlayer& tape;
     const std::atomic<std::uint64_t>& last_request_us;  // esp_timer time of the last request, 0: none yet
     const std::atomic<std::uint64_t>& last_activity_us;  // a request or a reply on the tape port
 };
@@ -69,15 +71,18 @@ private:
     void post_bookmark();
     void post_timezone();
     void post_update();
-    // The flash's files: GET /api/files, GET /api/file?name=NAME, POST /api/file?name=NAME (the raw bytes as the
-    // body), POST /api/file/delete (name=NAME)
+    // The flash's files: GET /api/files, GET /api/file?name=NAME, PUT /api/file/NAME (the raw bytes as the body; the
+    // name is in the path because WebServer drops the query of a raw upload), POST /api/file/delete (name=NAME)
     void files_list();
     void file_get();
     void file_upload_body();
     void file_upload_done();
     void file_delete();
-    // A write would stall the flash cache while the TVC talks: refused (409) until the line has been quiet for a while
-    bool tvc_busy() const;
+    // A flash write stalls the cache, and with it the tape port: waits until a reply has just gone out (the TVC's next
+    // request is some ms away, and a lost one is sent again) or the port is quiet; false: a tape plays, or no gap came
+    bool wait_for_gap() const;
+    // Writes the file in flash sectors, one per gap; on an error nothing stays of it
+    std::uint8_t write_in_gaps(const std::string& name, const std::vector<std::uint8_t>& data);
     void send_json(const std::string& json);
     void ok() { server_.send(204); }
 
