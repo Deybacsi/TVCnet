@@ -9,6 +9,7 @@
 
 #include "tvcnet/bench.hpp"
 #include "tvcnet/codes.hpp"
+#include "tvcnet/files.hpp"
 #include "tvcnet/frame.hpp"
 #include "tvcnet/hayes.hpp"
 #include "tvcnet/line_code.hpp"
@@ -276,12 +277,12 @@ void test_hayes_commands() {
     CHECK(term(hayes, 0, "ATV1Q1\r").empty());
     CHECK(term(hayes, 0, "ATQ0\r") == "\r\nOK\r\n");
     CHECK(term(hayes, 0, "hello\r").empty());
-    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 3\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 4\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATI2\r") == "\r\n192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATE1\r") == "\r\nOK\r\n");
     // Backspace takes a character back, A/ repeats the last line
-    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n3\r\n\r\nOK\r\n");
-    CHECK(term(hayes, 0, "A/") == "A/\r\r\n3\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n4\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "A/") == "A/\r\r\n4\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATW\"home,secret\"\r") == "ATW\"home,secret\"\r\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATWnocomma\r") == "ATWnocomma\r\r\nERROR\r\n");
     CHECK(term(hayes, 0, "ATDnoport\r") == "ATDnoport\r\r\nNO CARRIER\r\n");
@@ -467,6 +468,167 @@ void test_modem_listen() {
     Modem old(out, &plain);
     reply = ask(old, out, now, request(cmd::kListen));
     CHECK(reply[1] == status::kErrUnknown);
+}
+
+// The file store in memory, with room for `room` bytes
+struct MemFiles final : Files {
+    std::vector<std::pair<std::string, std::vector<std::uint8_t>>> files;  // kept sorted by name
+    std::size_t room = 1000;
+    bool mounted = true;
+    bool available() const override { return mounted; }
+    std::vector<Entry> list() override {
+        std::vector<Entry> out;
+        for (const auto& f : files) {
+            out.push_back({f.first, static_cast<std::uint32_t>(f.second.size())});
+        }
+        return out;
+    }
+    std::vector<std::uint8_t>* find(std::string_view name) {
+        for (auto& f : files) {
+            if (f.first == name) {
+                return &f.second;
+            }
+        }
+        return nullptr;
+    }
+    std::int64_t size(std::string_view name) override {
+        const auto* f = find(name);
+        return f ? static_cast<std::int64_t>(f->size()) : -1;
+    }
+    bool read(std::string_view name, std::uint32_t offset, std::size_t max, std::vector<std::uint8_t>& out) override {
+        const auto* f = find(name);
+        if (!f) {
+            return false;
+        }
+        out.clear();
+        if (offset < f->size()) {
+            out.assign(f->begin() + offset, f->begin() + static_cast<long>(std::min(f->size(), offset + max)));
+        }
+        return true;
+    }
+    std::uint8_t write(std::string_view name, std::uint32_t offset, const std::uint8_t* data, std::size_t size) override {
+        auto* f = find(name);
+        if (offset > 0 && !f) {
+            return status::kErrNoFile;
+        }
+        if (f && offset > 0 && offset != f->size()) {
+            return status::kErrParam;
+        }
+        if (used() - (f && offset == 0 ? f->size() : 0) + size > room) {
+            return status::kErrFull;
+        }
+        if (!f) {
+            files.emplace_back(std::string(name), std::vector<std::uint8_t>{});
+            std::sort(files.begin(), files.end());
+            f = find(name);
+        }
+        if (offset == 0) {
+            f->clear();
+        }
+        f->insert(f->end(), data, data + size);
+        return status::kOk;
+    }
+    bool remove(std::string_view name) override {
+        for (auto it = files.begin(); it != files.end(); ++it) {
+            if (it->first == name) {
+                files.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
+    std::size_t used() const {
+        std::size_t n = 0;
+        for (const auto& f : files) {
+            n += f.second.size();
+        }
+        return n;
+    }
+    std::uint32_t total_bytes() const override { return static_cast<std::uint32_t>(room); }
+    std::uint32_t free_bytes() const override { return static_cast<std::uint32_t>(room - used()); }
+};
+
+std::string le32(std::uint32_t v) {
+    return std::string{static_cast<char>(v), static_cast<char>(v >> 8), static_cast<char>(v >> 16),
+                       static_cast<char>(v >> 24)};
+}
+
+std::string text_of(const std::vector<std::uint8_t>& reply);
+
+void test_files() {
+    CHECK(valid_file_name("GAME.CAS") && valid_file_name("a") && valid_file_name("12345678.ABC"));
+    CHECK(!valid_file_name("") && !valid_file_name("123456789") && !valid_file_name("A.ABCD"));
+    CHECK(!valid_file_name("A.") && !valid_file_name(".CAS") && !valid_file_name("A B") && !valid_file_name("A.B.C"));
+    CHECK(!valid_file_name("A/B") && !valid_file_name("A*") && upper_file_name("game.cas") == "GAME.CAS");
+
+    FakeOut out;
+    FakeNet net;
+    Modem modem(out, &net);
+    std::uint64_t now = 0;
+    // No store
+    auto reply = ask(modem, out, now, request(cmd::kFlist));
+    CHECK(reply[1] == status::kErrStore);
+    MemFiles files;
+    modem.set_files(&files);
+    files.mounted = false;
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFlist));
+    CHECK(reply[1] == (kToggleBit | status::kErrStore));
+    files.mounted = true;
+    // An empty store
+    reply = ask(modem, out, now, request(cmd::kFlist));
+    CHECK(reply[0] == 5 && reply[1] == status::kOk && reply[2] == 0 && reply[3] == 0xE8 && reply[4] == 3);
+    // Write in two parts, lower case name
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFwrite, le32(0) + "\x08game.cas" + "hello "));
+    CHECK(reply[1] == (kToggleBit | status::kOk) && files.size("GAME.CAS") == 6);
+    reply = ask(modem, out, now, request(cmd::kFwrite, le32(6) + "\x08GAME.CAS" + "world"));
+    CHECK(reply[1] == status::kOk && files.size("GAME.CAS") == 11);
+    // A wrong offset, a missing file, a bad name, too big
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFwrite, le32(3) + "\x08GAME.CAS" + "x"));
+    CHECK(reply[1] == (kToggleBit | status::kErrParam));
+    reply = ask(modem, out, now, request(cmd::kFwrite, le32(3) + "\x05X.BIN" + "x"));
+    CHECK(reply[1] == status::kErrNoFile);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFwrite, le32(0) + "\x09" "BAD NAME." + "x"));
+    CHECK(reply[1] == (kToggleBit | status::kErrParam));
+    reply = ask(modem, out, now, request(cmd::kFwrite, le32(0) + "\x05" "B.BIN" + std::string(200, 'b')));
+    CHECK(reply[1] == status::kOk);
+    files.room = 300;
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFwrite, le32(200) + "\x05" "B.BIN" + std::string(100, 'b')));
+    CHECK(reply[1] == (kToggleBit | status::kErrFull));
+    files.room = 1000;
+    // Read: whole, from an offset with a limit, past the end, missing
+    reply = ask(modem, out, now, request(cmd::kFread, le32(0) + '\0' + "Game.Cas"));
+    CHECK(reply[1] == status::kOk && reply[0] == 15 && text_of(reply).substr(4) == "hello world" && reply[2] == 11);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFread, le32(6) + '\x03' + "GAME.CAS"));
+    CHECK(reply[0] == 7 && text_of(reply).substr(4) == "wor");
+    reply = ask(modem, out, now, request(cmd::kFread, le32(20) + '\0' + "GAME.CAS"));
+    CHECK(reply[1] == status::kOk && reply[0] == 4);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFread, le32(0) + '\0' + "NONE.CAS"));
+    CHECK(reply[1] == (kToggleBit | status::kErrNoFile));
+    reply = ask(modem, out, now, request(cmd::kFread, le32(0) + '\0'));
+    CHECK(reply[1] == status::kErrParam);
+    // A long read stops at 251 bytes
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFwrite, le32(0) + "\x05L.BIN" + std::string(238, 'l')));
+    CHECK(reply[1] == (kToggleBit | status::kOk));
+    reply = ask(modem, out, now, request(cmd::kFwrite, le32(238) + "\x05L.BIN" + std::string(100, 'm')));
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFread, le32(0) + '\0' + "L.BIN"));
+    CHECK(reply[0] == 255 && reply[2] == 82 && reply[3] == 1);
+    // The list: names padded to 12, type 1, size; then from an index
+    reply = ask(modem, out, now, request(cmd::kFlist));
+    CHECK(reply[0] == 5 + 3 * 17 && reply[2] == 3 && text_of(reply).substr(5, 12) == "B.BIN       ");
+    CHECK(text_of(reply).substr(22, 12) == "GAME.CAS    " && reply[2 + 5 + 17 + 12] == 1 && reply[2 + 5 + 17 + 13] == 11);
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFlist, std::string(1, '\x02')));
+    CHECK(reply[0] == 5 + 17 && text_of(reply).substr(5, 12) == "L.BIN       ");
+    for (int i = 0; i < 20; ++i) {
+        const std::string name = "F" + std::to_string(10 + i) + ".BIN";
+        files.write(name, 0, reinterpret_cast<const std::uint8_t*>("x"), 1);
+    }
+    reply = ask(modem, out, now, request(cmd::kFlist));
+    CHECK(reply[0] == 5 + 14 * 17 && reply[2] == 23);
+    // Delete
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kFdel, "game.cas"));
+    CHECK(reply[1] == (kToggleBit | status::kOk) && files.size("GAME.CAS") < 0);
+    reply = ask(modem, out, now, request(cmd::kFdel, "GAME.CAS"));
+    CHECK(reply[1] == status::kErrNoFile);
 }
 
 std::string text_of(const std::vector<std::uint8_t>& reply) {
@@ -700,6 +862,7 @@ int main() {
     test_hayes_fetch();
     test_modem_tcp();
     test_modem_listen();
+    test_files();
     test_bench();
     test_speed();
     if (failures) {

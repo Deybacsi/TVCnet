@@ -13,6 +13,7 @@
 
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
+#include "flash_files.hpp"
 #include "ota.hpp"
 #include "programs.hpp"
 #include "rmt_line.hpp"
@@ -45,7 +46,9 @@ struct WebParts {
     StatusLed& led;
     Ota& ota;
     Programs& programs;
+    FlashFiles& files;
     const std::atomic<std::uint64_t>& last_request_us;  // esp_timer time of the last request, 0: none yet
+    const std::atomic<std::uint64_t>& last_activity_us;  // a request or a reply on the tape port
 };
 
 class WebUi {
@@ -66,6 +69,15 @@ private:
     void post_bookmark();
     void post_timezone();
     void post_update();
+    // The flash's files: GET /api/files, GET /api/file?name=NAME, POST /api/file?name=NAME (the raw bytes as the
+    // body), POST /api/file/delete (name=NAME)
+    void files_list();
+    void file_get();
+    void file_upload_body();
+    void file_upload_done();
+    void file_delete();
+    // A write would stall the flash cache while the TVC talks: refused (409) until the line has been quiet for a while
+    bool tvc_busy() const;
     void send_json(const std::string& json);
     void ok() { server_.send(204); }
 
@@ -76,4 +88,6 @@ private:
     std::uint32_t restart_at_ = 0;  // millis(), 0: none
     std::string tz_;
     std::uint32_t app_size_ = 0;  // read once: a later getSketchSize() collides with the OTA image check
+    std::vector<std::uint8_t> upload_;  // the file being uploaded
+    bool upload_ok_ = false;
 };

@@ -12,17 +12,31 @@
 
 struct BuiltinProgram {
     const char* file;   // e.g. "PCNET.CAS"
-    const char* title;  // the menu's line, ASCII
-    const char* about;  // one line about it, ASCII
+    const char* title;  // the menu's line, UTF-8
+    const char* about;  // one line about it, UTF-8
     const std::uint8_t* start;
     const std::uint8_t* end;
     std::size_t size() const { return static_cast<std::size_t>(end - start); }
 };
 
+class FlashFiles;
+
+// The menu's status bar
+struct MenuStatus {
+    std::string ssid;  // empty: no WiFi connection
+    int rssi = 0;      // dBm
+    std::string time;  // "YYYY-MM-DD HH:MM:SS", empty until NTP sets the clock
+};
+
 class Programs {
 public:
-    // Reads the LOAD target from the settings
-    void begin();
+    // The menu's list holds up to 12 programs: the built-in ones, then this many .CAS files from the flash
+    static constexpr std::size_t kMaxFlashPrograms = 8;
+    // The largest flash file /cas/ and /tape/ serve
+    static constexpr std::size_t kMaxFlashCas = 48 * 1024;
+
+    // Reads the LOAD target from the settings; `files` (may be null) adds the flash's .CAS files to the menu
+    void begin(FlashFiles* files);
     // The bootstrap loader the tape plays
     const BuiltinProgram& boot() const;
     const BuiltinProgram& menu() const;
@@ -34,13 +48,15 @@ public:
     const BuiltinProgram& load_target() const;
     // "" or a file name; false if there is no such program
     bool set_load_target(std::string_view file);
-    // The list for the menu: a header line (TVCnet;version;SSID), then FILE;size;title;about per line
-    std::string list_text(std::string_view ssid) const;
-    // A local GET: "/programs" and "/bootinfo" give `text`, "/boot" and "/cas/NAME.CAS" give data and size;
-    // false: no such path
-    bool local(std::string_view path, std::string_view ssid, const std::uint8_t*& data, std::size_t& size,
+    // The list for the menu, in the TVC's character codes: a header line (TVCnet;version;SSID;dBm;time), then
+    // FILE;size;title;about per line
+    std::string list_text(const MenuStatus& status) const;
+    // A local GET: "/programs" and "/bootinfo" give `text`, "/boot" and "/cas/NAME.CAS" give data and size (a flash
+    // file comes in `text`); false: no such path
+    bool local(std::string_view path, const MenuStatus& status, const std::uint8_t*& data, std::size_t& size,
                std::string& text) const;
 
 private:
     std::atomic<int> target_{-1};  // index of the program, -1: the menu
+    FlashFiles* files_ = nullptr;
 };

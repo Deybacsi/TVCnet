@@ -130,7 +130,7 @@ A TVC teendője:
 
 | Kód | Parancs | DATA | Válasz |
 |---|---|---|---|
-| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (03h; a 02h-s firmware-ben nincs `LISTEN`) |
+| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (04h; a 03h-s firmware-ben nincs fájltároló, a 02h-sban `LISTEN` sem) |
 | 02h | `ECHO` | bármi | `OK` + ugyanaz (teszteléshez) |
 | 03h | `STATUS` | - | `OK` + 10 byte (lásd lent) |
 | 04h | `WIFI` | `SSID,jelszó` | `OK` / hiba |
@@ -141,6 +141,10 @@ A TVC teendője:
 | 21h | `SEND` | adat | `OK` / `NONE` / `BUSY` / hiba |
 | 22h | `LISTEN` | - vagy a port (2 byte, alsó byte először) | `OK` (vár egy kliensre) / hiba |
 | 30h | `TERM` | a begépelt byte-ok (lehet üres) | `OK` / `BUSY` / `DATA` + a kiírandó byte-ok |
+| 40h | `FLIST` | - vagy 1 byte: az első bejegyzés sorszáma | `OK` + a fájlok száma (1), a szabad hely (4), bejegyzések (lásd lent) |
+| 41h | `FREAD` | hely (4), legfeljebb ennyi byte (1; 0: amennyi belefér), név | `OK` + a fájl mérete (4), a byte-ok / hiba |
+| 42h | `FWRITE` | hely (4), a név hossza (1), név, a byte-ok | `OK` / hiba |
+| 43h | `FDEL` | név | `OK` / hiba |
 | 70h-74h | `CALIB`, `WAVE`, `RUNS`, `REPORT`, `SKEW` | mérés, lásd [Mérés](#mérés) | |
 
 A szöveges paraméterek (URL, `host:port`, `SSID,jelszó`) sima ASCII byte-ok, lezáró byte nélkül: a hosszukat a LEN adja meg.
@@ -205,6 +209,17 @@ A `LISTEN`-nel fordítva megy: nem a TVC kapcsolódik, hanem a TVCnet vár egy b
 - Egyszerre egy kliens lehet: amíg ő kapcsolódva van, a többi kapcsolatot a TVCnet azonnal bontja.
 - Ha a kliens bont, a `NEXT` `END`-et ad, és a feladat véget ér. A következő klienshez a TVC újra `LISTEN`-t küld.
 - A PC-s program a TVCnet címét a weboldalán lévő `/api/id` végpontról és az mDNS hirdetésből ismerheti fel ([FIRMWARE.md](FIRMWARE.md#json-api)).
+
+### Fájltároló: `FLIST`, `FREAD`, `FWRITE`, `FDEL`
+
+A TVCnet flash-én egy kis fájltároló van (LittleFS a `spiffs` partíción, a `min_spiffs.csv`-vel 128 KB, ebből kb. 100 KB használható). A 04h protokoll verziótól. Egy mappa, könyvtárak nélkül, 8.3-as nevekkel (1-8 karakter, pont, 1-3 karakter; betű, szám és `! # $ % & ' ( ) - @ ^ _ ` { } ~`); a TVCnet a nevet nagybetűsen tárolja, a kérésben a kis- és nagybetű mindegy. A `.CAS` fájlokat a menü a beépített programok után felsorolja és elindítja ([TVC programok](#tvc-programok)). A PC a weboldal API-ján éri el ugyanezt ([FIRMWARE.md](FIRMWARE.md#json-api)).
+
+- A számok (hely, méret) 4 byte-on, alsó byte először.
+- `FLIST`: a válasz a fájlok száma (legfeljebb 255), a szabad hely byte-ban, aztán a megadott sorszámtól annyi bejegyzés, amennyi belefér (legfeljebb 14), név szerint rendezve. Egy bejegyzés 17 byte, mint a NanoSD-é: a név 12 byte-on szóközzel kiegészítve, a típus (1: fájl), a méret (4).
+- `FREAD`: a megadott helytől legfeljebb a kért számú byte (egy válaszba legfeljebb 251 fér). A válasz elején mindig a fájl teljes mérete áll; a fájl végénél üres. Nincs nyitott fájl: minden kérés a nevet és a helyet is viszi.
+- `FWRITE`: a 0. hely létrehozza a fájlt, vagy egy létezőt kiürít (felülírás); egy későbbi hely csak a fájl jelenlegi mérete lehet (hozzáfűzés). Egy kérésbe 255 - 5 - a név hossza byte fér (12 karakteres névvel 238).
+- Hibák: 41h (hibás név, a hely nem a fájl vége), 47h (nincs ilyen fájl), 48h (betelt a tároló), 49h (nincs fájltároló, vagy írási hiba).
+- A TVC oldali TRSE unit: a tvcnet-tools `unit/tvcflash.tru`.
 
 ## Hayes modem (`TERM`)
 
@@ -288,6 +303,9 @@ Egy munkamenet például: `ATI` (kiírja a verziót és a WiFi állapotát), `AT
 | 44h | hiba: nem sikerült kapcsolódni |
 | 45h | hiba: HTTP; DATA: a státuszkód (2 byte, alsó byte először) |
 | 46h | hiba: megszakadt a kapcsolat / időtúllépés |
+| 47h | hiba: nincs ilyen fájl (fájltároló) |
+| 48h | hiba: betelt a fájltároló |
+| 49h | hiba: nincs fájltároló, vagy írási hiba |
 
 40h-tól felfelé minden hiba: egy `CP 40h` után `NC` esetén hiba jött.
 

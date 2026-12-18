@@ -7,7 +7,7 @@
 
 namespace tvcnet {
 
-inline constexpr std::uint8_t kProtocolVersion = 3;
+inline constexpr std::uint8_t kProtocolVersion = 4;
 
 // LISTEN without a port, or with port 0
 inline constexpr std::uint16_t kDefaultListenPort = 6464;
@@ -31,6 +31,11 @@ inline constexpr std::uint8_t kOpen = 0x20;
 inline constexpr std::uint8_t kSend = 0x21;
 inline constexpr std::uint8_t kListen = 0x22;
 inline constexpr std::uint8_t kTerm = 0x30;
+// The TVCnet's own files (files.hpp)
+inline constexpr std::uint8_t kFlist = 0x40;
+inline constexpr std::uint8_t kFread = 0x41;
+inline constexpr std::uint8_t kFwrite = 0x42;
+inline constexpr std::uint8_t kFdel = 0x43;
 // Measurements (bench.hpp)
 inline constexpr std::uint8_t kCalib = 0x70;
 inline constexpr std::uint8_t kWave = 0x71;
@@ -52,6 +57,9 @@ inline constexpr std::uint8_t kErrDns = 0x43;
 inline constexpr std::uint8_t kErrConnect = 0x44;
 inline constexpr std::uint8_t kErrHttp = 0x45;
 inline constexpr std::uint8_t kErrLost = 0x46;
+inline constexpr std::uint8_t kErrNoFile = 0x47;  // no such file
+inline constexpr std::uint8_t kErrFull = 0x48;    // the file store is full
+inline constexpr std::uint8_t kErrStore = 0x49;   // no file store, or it failed
 inline constexpr std::uint8_t kFirstError = 0x40;
 }  // namespace status
 

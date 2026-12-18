@@ -12,10 +12,12 @@
 
 #include <atomic>
 #include <cstdio>
+#include <ctime>
 #include <string>
 
 #include "bookmarks.hpp"
 #include "esp_network.hpp"
+#include "flash_files.hpp"
 #include "ota.hpp"
 #include "programs.hpp"
 #include "rmt_line.hpp"
@@ -43,8 +45,10 @@ std::atomic<std::uint64_t> last_activity_us{0};  // a request or a reply on the 
 Ota ota(ring_log);
 StatusLed led(wifi, modem, network, ota, last_activity_us);
 Programs programs;
+FlashFiles files;
 TapePlayer tape(line, programs, ring_log);
-WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, programs, last_request_us});
+WebUi web({ring_log, modem, line, network, wifi, bookmarks, led, ota, programs, files, last_request_us,
+           last_activity_us});
 
 bool motor_level() { return (REG_READ(GPIO_IN_REG) >> kMotorPin) & 1; }
 
@@ -273,10 +277,38 @@ void setup() {
     });
     pinMode(kBootPin, INPUT_PULLUP);
     bookmarks.load();
-    programs.begin();
+    if (!files.begin()) {
+        ring_log.line("Flash files: no file system");
+    }
+    modem.set_files(&files);
+    programs.begin(&files);
     network.set_local([](std::string_view path, const std::uint8_t*& data, std::size_t& size, std::string& text) {
-        const std::string ssid = wifi.connected() ? WiFi.SSID().c_str() : "";
-        return programs.local(path, ssid, data, size, text);
+        MenuStatus status;
+        if (wifi.connected()) {
+            status.ssid = WiFi.SSID().c_str();
+            status.rssi = WiFi.RSSI();
+        }
+        std::tm tm{};
+        if (getLocalTime(&tm, 0) && tm.tm_year >= 125) {
+            char clock[24];
+            std::strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", &tm);
+            status.time = clock;
+        }
+        // "/tape/NAME.CAS": the next LOAD gets this program (the menu's way to load what doesn't fit beside it)
+        constexpr std::string_view kTape = "/tape/";
+        if (path.substr(0, kTape.size()) == kTape) {
+            const std::string file(path.substr(kTape.size()));
+            if (!programs.local("/cas/" + file, status, data, size, text)) {
+                return false;
+            }
+            const bool queued = data ? tape.queue(file, data, size, esp_timer_get_time())
+                                     : tape.queue(file, reinterpret_cast<const std::uint8_t*>(text.data()),
+                                                  text.size(), esp_timer_get_time());
+            data = nullptr;
+            text = "OK\n";
+            return queued;
+        }
+        return programs.local(path, status, data, size, text);
     });
     wifi.begin();
     led.begin();

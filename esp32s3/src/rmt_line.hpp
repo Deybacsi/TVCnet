@@ -16,6 +16,10 @@ public:
     void send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t start_us) override;
     // Starts one tape block in the ROM's format; false: no memory. sending() tells when it is over.
     bool send_tape(const tvcnet::tape::Block& block, unsigned leader);
+    // Stops the tape block: the rest goes out as silence, in at most 3 s (40 KB); the core can't release a busy channel
+    void cut_tape();
+    // Frees the block's memory; only when sending() is over
+    void end_tape();
     bool sending() const override;
     void set_skew(int us) override { skew_ = us; }
     int skew() const { return skew_; }
@@ -32,5 +36,6 @@ private:
     std::size_t halves_ = 0;
     std::uint32_t first_half_ = 0;
     std::vector<rmt_data_t> symbols_;
-    rmt_data_t* tape_ = nullptr;  // kept until the next tape block
+    rmt_data_t* tape_ = nullptr;
+    std::size_t tape_count_ = 0;
 };

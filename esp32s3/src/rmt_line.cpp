@@ -10,6 +10,7 @@ namespace {
 
 constexpr std::uint32_t kTickHz = 1000000;      // 1 RMT tick = 1 us
 constexpr std::uint32_t kMaxDuration = 32767;   // 15-bit symbol halves
+constexpr std::uint32_t kCutHalf = 4;           // 8 us per symbol: the RMT interrupt still keeps up (24 symbols each)
 
 }  // namespace
 
@@ -59,7 +60,7 @@ void RmtLine::send(const std::vector<std::uint32_t>& halfperiods, std::uint64_t 
 bool RmtLine::send_tape(const tvcnet::tape::Block& block, unsigned leader) {
     std::size_t count = 0;
     tvcnet::tape::for_each_period(block, leader, [&count](std::uint32_t) { ++count; });
-    heap_caps_free(tape_);
+    end_tape();
     // Internal RAM as in the tape test on the real TVC; PSRAM only for a block too big for it
     tape_ = static_cast<rmt_data_t*>(heap_caps_malloc(count * sizeof(rmt_data_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (!tape_) {
@@ -81,7 +82,23 @@ bool RmtLine::send_tape(const tvcnet::tape::Block& block, unsigned leader) {
     started_us_ = esp_timer_get_time();
     halves_ = 2 * count;
     first_half_ = tvcnet::tape::kLeaderHalf;
+    tape_count_ = count;
     return rmtWriteAsync(pin_, tape_, count);
+}
+
+void RmtLine::cut_tape() {
+    rmt_data_t silence{};
+    silence.duration0 = kCutHalf;
+    silence.level0 = level_;
+    silence.duration1 = kCutHalf;
+    silence.level1 = level_;
+    std::fill_n(tape_, tape_count_, silence);
+}
+
+void RmtLine::end_tape() {
+    heap_caps_free(tape_);
+    tape_ = nullptr;
+    tape_count_ = 0;
 }
 
 bool RmtLine::sending() const { return !rmtTransmitCompleted(pin_); }

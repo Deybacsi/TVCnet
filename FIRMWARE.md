@@ -123,11 +123,15 @@ Az `@t` mikroszekundum pontos; a sorok sorrendje nem mindig időrendi, ilyenkor 
 
 ### JSON API
 
-Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrlapként mennek (`application/x-www-form-urlencoded`).
+Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrlapként mennek (`application/x-www-form-urlencoded`), kivéve a fájl feltöltését. A fájltároló végpontjait (`/api/files`, `/api/file`) a weboldal még nem használja: a PCnet PC kliense (`pcnet --drive flash`) és például a `curl` éri el (`curl --data-binary @JATEK.CAS "http://tvcnet.local/api/file?name=JATEK.CAS"`). A tárolóban lévő `.CAS` programokat a `LOAD`-ra induló menü a beépítettek után felsorolja (legfeljebb 8-at); a 16 KB-nál nagyobbat a ROM `LOAD`-ja tölti be.
 
 | Kérés | Hatás |
 |---|---|
-| `GET /api/id` | azonosító, PC-s programoknak: `{"device":"TVCnet","protocol":3,"firmware":"vX.Y.Z","listen":6464}`; a `device` mindig `TVCnet` |
+| `GET /api/id` | azonosító, PC-s programoknak: `{"device":"TVCnet","protocol":4,"firmware":"vX.Y.Z","listen":6464}`; a `device` mindig `TVCnet` |
+| `GET /api/files` | a flash fájltárolója: `{"ok":1,"total":N,"free":N,"files":[{"n":"NÉV.CAS","s":méret},...]}`; `ok` 0: nincs fájlrendszer |
+| `GET /api/file?name=NÉV` | egy fájl letöltése (404: nincs ilyen) |
+| `POST /api/file?name=NÉV` | feltöltés: a törzs a fájl byte-jai (nem űrlap); egy létezőt felülír. 400: a név nem 8.3-as; 409: a TVC éppen a TVCnet-tel beszél (az utolsó kérés vagy válasz óta még nem telt el 2 s), később újra; 413: nem fér el |
+| `POST /api/file/delete` `name` | fájl törlése (404: nincs ilyen; 409: mint fent) |
 | `GET /api/status` | minden állapot egy JSON-ban (WiFi, keresés eredménye, modem, idő, könyvjelzők) |
 | `GET /api/log`, `GET /log.txt` | a napló (`/log.txt?dl=1`: letöltésként) |
 | `POST /api/scan` | hálózatok keresése, az eredmény a `/api/status`-ban |

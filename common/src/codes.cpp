@@ -16,6 +16,10 @@ const char* command_name(std::uint8_t code) {
     case cmd::kSend: return "SEND";
     case cmd::kListen: return "LISTEN";
     case cmd::kTerm: return "TERM";
+    case cmd::kFlist: return "FLIST";
+    case cmd::kFread: return "FREAD";
+    case cmd::kFwrite: return "FWRITE";
+    case cmd::kFdel: return "FDEL";
     case cmd::kCalib: return "CALIB";
     case cmd::kWave: return "WAVE";
     case cmd::kRuns: return "RUNS";
@@ -39,6 +43,9 @@ const char* status_name(std::uint8_t code) {
     case status::kErrConnect: return "ERR_CONNECT";
     case status::kErrHttp: return "ERR_HTTP";
     case status::kErrLost: return "ERR_LOST";
+    case status::kErrNoFile: return "ERR_NOFILE";
+    case status::kErrFull: return "ERR_FULL";
+    case status::kErrStore: return "ERR_STORE";
     default: return "?";
     }
 }

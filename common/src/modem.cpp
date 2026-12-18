@@ -371,6 +371,97 @@ void Modem::execute(std::uint8_t code, const std::vector<std::uint8_t>& data, st
     case cmd::kSkew:
         measure(code, data, status, reply);
         return;
+    case cmd::kFlist:
+    case cmd::kFread:
+    case cmd::kFwrite:
+    case cmd::kFdel:
+        file_command(code, data, status, reply);
+        return;
+    default:
+        status = status::kErrUnknown;
+        return;
+    }
+}
+
+void Modem::file_command(std::uint8_t code, const std::vector<std::uint8_t>& data, std::uint8_t& status,
+                         std::vector<std::uint8_t>& reply) {
+    if (!files_ || !files_->available()) {
+        status = status::kErrStore;
+        return;
+    }
+    const auto text = [&](std::size_t from, std::size_t size) {
+        return std::string_view(reinterpret_cast<const char*>(data.data()) + from, size);
+    };
+    const auto get_le32 = [&](std::size_t at) {
+        return static_cast<std::uint32_t>(data[at] | data[at + 1] << 8 | data[at + 2] << 16) |
+               static_cast<std::uint32_t>(data[at + 3]) << 24;
+    };
+    switch (code) {
+    case cmd::kFlist: {
+        // DATA: the first entry's index (none: 0). Reply: the file count, the free bytes (4), then from that index
+        // as many entries as fit, 17 bytes each as the NanoSD gives them: 8.3 name padded to 12, type 1, size (4)
+        constexpr std::size_t kEntry = 17;
+        constexpr std::size_t kPerReply = (kMaxData - 5) / kEntry;
+        if (data.size() > 1) {
+            status = status::kErrParam;
+            return;
+        }
+        const std::size_t first = data.empty() ? 0 : data[0];
+        const std::vector<Files::Entry> list = files_->list();
+        reply.push_back(static_cast<std::uint8_t>(std::min<std::size_t>(list.size(), 255)));
+        put_le(reply, files_->free_bytes(), 4);
+        for (std::size_t i = first; i < list.size() && i < first + kPerReply && i < 255; ++i) {
+            std::string name = list[i].name;
+            name.resize(12, ' ');
+            reply.insert(reply.end(), name.begin(), name.end());
+            reply.push_back(1);
+            put_le(reply, list[i].size, 4);
+        }
+        return;
+    }
+    case cmd::kFread: {
+        // DATA: offset (4), the most bytes wanted (1; 0: as many as fit), the name. Reply: the size (4), the bytes
+        if (data.size() < 6 || !valid_file_name(text(5, data.size() - 5))) {
+            status = status::kErrParam;
+            return;
+        }
+        const std::string name = upper_file_name(text(5, data.size() - 5));
+        const std::int64_t size = files_->size(name);
+        if (size < 0) {
+            status = status::kErrNoFile;
+            return;
+        }
+        std::size_t max = kMaxData - 4;
+        if (data[4] != 0 && data[4] < max) {
+            max = data[4];
+        }
+        std::vector<std::uint8_t> bytes;
+        if (!files_->read(name, get_le32(0), max, bytes)) {
+            status = status::kErrStore;
+            return;
+        }
+        put_le(reply, static_cast<std::uint64_t>(size), 4);
+        reply.insert(reply.end(), bytes.begin(), bytes.end());
+        return;
+    }
+    case cmd::kFwrite: {
+        // DATA: offset (4), the name's length (1), the name, the bytes
+        if (data.size() < 6 || data.size() < 5u + data[4] || !valid_file_name(text(5, data[4]))) {
+            status = status::kErrParam;
+            return;
+        }
+        const std::size_t at = 5u + data[4];
+        status = files_->write(upper_file_name(text(5, data[4])), get_le32(0), data.data() + at, data.size() - at);
+        return;
+    }
+    case cmd::kFdel:
+        // DATA: the name
+        if (!valid_file_name(text(0, data.size()))) {
+            status = status::kErrParam;
+        } else if (!files_->remove(upper_file_name(text(0, data.size())))) {
+            status = status::kErrNoFile;
+        }
+        return;
     default:
         status = status::kErrUnknown;
         return;

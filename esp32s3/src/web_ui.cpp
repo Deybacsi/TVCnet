@@ -188,6 +188,10 @@ void WebUi::begin() {
         restart_at_ = (millis() + 500) | 1;
         ok();
     });
+    server_.on("/api/files", HTTP_GET, [this] { files_list(); });
+    server_.on("/api/file", HTTP_GET, [this] { file_get(); });
+    server_.on("/api/file", HTTP_POST, [this] { file_upload_done(); }, [this] { file_upload_body(); });
+    server_.on("/api/file/delete", HTTP_POST, [this] { file_delete(); });
     server_.on("/log", HTTP_GET, [this] {
         server_.sendHeader("Location", "/#naplo");
         server_.send(302);
@@ -371,5 +375,101 @@ void WebUi::post_update() {
         return;
     }
     p_.log.line(("Web: update to " + tag).c_str());
+    ok();
+}
+
+bool WebUi::tvc_busy() const {
+    constexpr std::uint64_t kQuietUs = 2000000;
+    const std::uint64_t last = p_.last_activity_us.load();
+    return p_.line.sending() || (last != 0 && esp_timer_get_time() - last < kQuietUs);
+}
+
+void WebUi::files_list() {
+    std::string list;
+    for (const tvcnet::Files::Entry& e : p_.files.list()) {
+        list += (list.empty() ? "{" : ",{") + field("n", json(e.name)) + "," + field("s", static_cast<long long>(e.size)) +
+                "}";
+    }
+    send_json("{" + field("ok", p_.files.available() ? 1 : 0) + "," +
+              field("total", static_cast<long long>(p_.files.total_bytes())) + "," +
+              field("free", static_cast<long long>(p_.files.free_bytes())) + ",\"files\":[" + list + "]}");
+}
+
+void WebUi::file_get() {
+    const std::string name = server_.arg("name").c_str();
+    std::string data;
+    if (!tvcnet::valid_file_name(name) || !p_.files.read_all(name, 1024 * 1024, data)) {
+        server_.send(404, "text/plain; charset=utf-8", "Nincs ilyen fájl.");
+        return;
+    }
+    server_.sendHeader("Content-Disposition", ("attachment; filename=\"" + tvcnet::upper_file_name(name) + "\"").c_str());
+    server_.send_P(200, "application/octet-stream", data.data(), data.size());
+}
+
+void WebUi::file_upload_body() {
+    // The body arrives in pieces (WebServer's raw upload); the file is written at the end, whole or not at all
+    HTTPRaw& raw = server_.raw();
+    if (raw.status == RAW_START) {
+        upload_.clear();
+        upload_ok_ = true;
+    } else if (raw.status == RAW_WRITE && upload_ok_) {
+        if (upload_.size() + raw.currentSize > p_.files.total_bytes()) {
+            upload_ok_ = false;
+            upload_.clear();
+        } else {
+            upload_.insert(upload_.end(), raw.buf, raw.buf + raw.currentSize);
+        }
+    } else if (raw.status == RAW_ABORTED) {
+        upload_ok_ = false;
+        upload_.clear();
+    }
+}
+
+void WebUi::file_upload_done() {
+    const std::string name = server_.arg("name").c_str();
+    std::vector<std::uint8_t> data;
+    data.swap(upload_);
+    const bool whole = upload_ok_;
+    upload_ok_ = false;
+    if (!tvcnet::valid_file_name(name)) {
+        server_.send(400, "text/plain; charset=utf-8", "A név nem 8.3-as.");
+        return;
+    }
+    if (!p_.files.available()) {
+        server_.send(503, "text/plain; charset=utf-8", "Nincs fájlrendszer a flash-en.");
+        return;
+    }
+    if (tvc_busy()) {
+        server_.send(409, "text/plain; charset=utf-8", "A TVC éppen a TVCnet-tel beszél, próbáld újra később.");
+        return;
+    }
+    if (!whole) {
+        server_.send(413, "text/plain; charset=utf-8", "A fájl nem fér el.");
+        return;
+    }
+    const std::uint8_t st = p_.files.write(name, 0, data.data(), data.size());
+    if (st == tvcnet::status::kErrFull) {
+        server_.send(413, "text/plain; charset=utf-8", "A fájl nem fér el.");
+        return;
+    }
+    if (st != tvcnet::status::kOk) {
+        server_.send(500, "text/plain; charset=utf-8", "Az írás nem sikerült.");
+        return;
+    }
+    p_.log.line(("Web: file " + tvcnet::upper_file_name(name) + ", " + std::to_string(data.size()) + " bytes").c_str());
+    ok();
+}
+
+void WebUi::file_delete() {
+    const std::string name = server_.arg("name").c_str();
+    if (tvc_busy()) {
+        server_.send(409, "text/plain; charset=utf-8", "A TVC éppen a TVCnet-tel beszél, próbáld újra később.");
+        return;
+    }
+    if (!tvcnet::valid_file_name(name) || !p_.files.remove(name)) {
+        server_.send(404, "text/plain; charset=utf-8", "Nincs ilyen fájl.");
+        return;
+    }
+    p_.log.line(("Web: file " + tvcnet::upper_file_name(name) + " deleted").c_str());
     ok();
 }

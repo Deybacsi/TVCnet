@@ -9,6 +9,7 @@
 
 #include "tvcnet/bench.hpp"
 #include "tvcnet/codes.hpp"
+#include "tvcnet/files.hpp"
 #include "tvcnet/frame.hpp"
 #include "tvcnet/hal.hpp"
 #include "tvcnet/hayes.hpp"
@@ -52,6 +53,8 @@ public:
         net_ = net;
         hayes_.set_network(net);
     }
+    // The file store for FLIST, FREAD, FWRITE and FDEL; null (the default): they answer status::kErrStore.
+    void set_files(Files* files) { files_ = files; }
     const ModemConfig& config() const { return config_; }
     void set_config(const ModemConfig& config) { config_ = config; }
     // The speed of the request being received (speed.hpp); the reply goes out in its line code.
@@ -71,11 +74,14 @@ private:
                  std::vector<std::uint8_t>& reply);
     void measure(std::uint8_t code, const std::vector<std::uint8_t>& data, std::uint8_t& status,
                  std::vector<std::uint8_t>& reply);
+    void file_command(std::uint8_t code, const std::vector<std::uint8_t>& data, std::uint8_t& status,
+                      std::vector<std::uint8_t>& reply);
     void finish_capture();
     void log_frame(const char* what, const std::vector<std::uint8_t>& frame, bool to_tvc);
 
     LineOut& out_;
     Network* net_;
+    Files* files_ = nullptr;
     ModemConfig config_;
     Log* log_;
     Hayes hayes_;

@@ -6,6 +6,7 @@ project(tvcnet LANGUAGES CXX)
 add_library(tvcnet_common STATIC
     common/src/bench.cpp
     common/src/codes.cpp
+    common/src/files.cpp
     common/src/frame.cpp
     common/src/hayes.cpp
     common/src/line_code.cpp
