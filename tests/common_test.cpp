@@ -16,6 +16,7 @@
 #include "tvcnet/modem.hpp"
 #include "tvcnet/speed.hpp"
 #include "tvcnet/tape.hpp"
+#include "tvcnet/url.hpp"
 
 using namespace tvcnet;
 
@@ -135,6 +136,12 @@ struct FakeNet : Network {
         }
         return kind == Kind::Http || peer_closed ? status::kEnd : status::kOk;
     }
+    HttpInfo info;
+    std::uint8_t info_status = status::kNone;
+    std::uint8_t http_info(HttpInfo& o) const override {
+        o = info;
+        return info_status;
+    }
     std::int64_t content_length() const override { return -1; }
     void close() override { kind = Kind::None; }
 };
@@ -241,6 +248,47 @@ void test_modem() {
     CHECK(reply[1] == status::kErrNoWifi);
 }
 
+void test_info() {
+    FakeOut out;
+    FakeNet net;
+    Modem modem(out, &net);
+    std::uint64_t now = 0;
+    auto reply = ask(modem, out, now, request(cmd::kInfo));
+    CHECK(reply[0] == 0 && reply[1] == status::kNone);
+    net.info_status = status::kBusy;
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kInfo));
+    CHECK(reply[0] == 0 && reply[1] == (kToggleBit | status::kBusy));
+    net.info_status = status::kOk;
+    net.info = {200, "Text/HTML; charset=UTF-8", "http://x/@a/"};
+    reply = ask(modem, out, now, request(cmd::kInfo));
+    CHECK(std::string(reply.begin() + 2, reply.end() - 1) == std::string("\xC8\0\x09", 3) + "text/htmlhttp://x/@a/");
+    net.info = {404, "", "http://x/" + std::string(243, 'a')};  // exactly 255 bytes with the 3 before it
+    reply = ask(modem, out, now, request(kToggleBit | cmd::kInfo));
+    CHECK(reply[0] == 255 && reply[2] == 0x94 && reply[3] == 1 && reply[4] == 0);
+    net.info.url += 'a';
+    reply = ask(modem, out, now, request(cmd::kInfo));
+    CHECK(reply[0] == 3);
+    Modem offline(out, nullptr);
+    CHECK(ask(offline, out, now, request(cmd::kInfo))[1] == status::kNone);
+}
+
+void test_url() {
+    const char* base = "http://t8wn.com/a/b?q=/x";
+    CHECK(resolve_url(base, "/@dey/") == "http://t8wn.com/@dey/");
+    CHECK(resolve_url(base, "c.8tml") == "http://t8wn.com/a/c.8tml");
+    CHECK(resolve_url(base, "../c/./d#top") == "http://t8wn.com/c/d");
+    CHECK(resolve_url(base, "../../../c/..") == "http://t8wn.com/");
+    CHECK(resolve_url(base, "?n=1") == "http://t8wn.com/a/b?n=1");
+    CHECK(resolve_url(base, "") == base);
+    CHECK(resolve_url(base, "//x.hu/y") == "http://x.hu/y");
+    CHECK(resolve_url(base, "https://x.hu") == "https://x.hu/");
+    CHECK(resolve_url(base, "https://x.hu/a/../b?c=../d") == "https://x.hu/b?c=../d");
+    CHECK(resolve_url("http://t8wn.com", "x") == "http://t8wn.com/x");
+    CHECK(resolve_url("http://t8wn.com?a/b", "x") == "http://t8wn.com/x");
+    CHECK(resolve_url(base, "ftp://x/").empty() && resolve_url(base, "mailto:a@b").empty() && resolve_url(base, "http:///x").empty());
+    CHECK(is_redirect(301) && is_redirect(308) && !is_redirect(300) && !is_redirect(304) && !is_redirect(200));
+}
+
 // One TERM exchange; returns what the TVC gets as text
 std::string term(Hayes& hayes, std::uint64_t now, const std::string& in, std::uint8_t* status = nullptr) {
     std::vector<std::uint8_t> out;
@@ -277,12 +325,12 @@ void test_hayes_commands() {
     CHECK(term(hayes, 0, "ATV1Q1\r").empty());
     CHECK(term(hayes, 0, "ATQ0\r") == "\r\nOK\r\n");
     CHECK(term(hayes, 0, "hello\r").empty());
-    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 4\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATI\r") == "\r\nTVCNET PROTOCOL 5\r\n\r\nWIFI CONNECTED 192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATI2\r") == "\r\n192.168.0.9\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATE1\r") == "\r\nOK\r\n");
     // Backspace takes a character back, A/ repeats the last line
-    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n4\r\n\r\nOK\r\n");
-    CHECK(term(hayes, 0, "A/") == "A/\r\r\n4\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "ATX\bI4\r") == "ATX\bI4\r\r\n5\r\n\r\nOK\r\n");
+    CHECK(term(hayes, 0, "A/") == "A/\r\r\n5\r\n\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATW\"home,secret\"\r") == "ATW\"home,secret\"\r\r\nOK\r\n");
     CHECK(term(hayes, 0, "ATWnocomma\r") == "ATWnocomma\r\r\nERROR\r\n");
     CHECK(term(hayes, 0, "ATDnoport\r") == "ATDnoport\r\r\nNO CARRIER\r\n");
@@ -854,6 +902,8 @@ int main() {
     test_line_code();
     test_frames();
     test_modem();
+    test_info();
+    test_url();
     test_host_port();
     test_hayes_commands();
     test_hayes_online();

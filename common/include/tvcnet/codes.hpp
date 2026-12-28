@@ -7,7 +7,7 @@
 
 namespace tvcnet {
 
-inline constexpr std::uint8_t kProtocolVersion = 4;
+inline constexpr std::uint8_t kProtocolVersion = 5;
 
 // LISTEN without a port, or with port 0
 inline constexpr std::uint16_t kDefaultListenPort = 6464;
@@ -27,6 +27,7 @@ inline constexpr std::uint8_t kWifi = 0x04;
 inline constexpr std::uint8_t kGet = 0x10;
 inline constexpr std::uint8_t kNext = 0x11;
 inline constexpr std::uint8_t kClose = 0x12;
+inline constexpr std::uint8_t kInfo = 0x13;
 inline constexpr std::uint8_t kOpen = 0x20;
 inline constexpr std::uint8_t kSend = 0x21;
 inline constexpr std::uint8_t kListen = 0x22;

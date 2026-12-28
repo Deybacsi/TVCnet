@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,6 +23,13 @@ public:
     virtual bool sending() const = 0;
     // Lengthens the half-periods spent high by `us` and shortens the low ones (precompensation; 0: none).
     virtual void set_skew(int us) { (void)us; }
+};
+
+// What the server said about the last GET, after its redirects.
+struct HttpInfo {
+    std::uint16_t status = 0;
+    std::string type;  // Content-Type as sent; empty: none
+    std::string url;   // the URL the body came from
 };
 
 // WiFi and the one network job (an HTTP GET or a TCP connection). Calls come from the modem and must not block.
@@ -53,6 +61,12 @@ public:
     // status::kNone, kBusy (running or connecting), kOk (TCP connected, nothing waiting), kData (data is waiting),
     // kEnd (finished or closed by the peer, nothing left) or an error code
     virtual std::uint8_t job_state() const = 0;
+    // About the last GET, also after its end until the next job: kOk, kBusy (no answer yet), kNone (no GET, or it got no
+    // answer). Hosts without it keep this default (PROTOKOLL.md, INFO).
+    virtual std::uint8_t http_info(HttpInfo& out) const {
+        (void)out;
+        return status::kErrUnknown;
+    }
     // The job's whole length when the server told it, else -1
     virtual std::int64_t content_length() const = 0;
     virtual void close() = 0;

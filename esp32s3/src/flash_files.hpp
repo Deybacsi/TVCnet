@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The TVCnet's own files on the flash: LittleFS on the partition labelled "spiffs" (min_spiffs.csv: 128 KB), any size.
+// The TVCnet's own files on the flash: LittleFS on the partition labelled "spiffs" (partitions.csv: 512 KB; 128 KB on modules first flashed before v0.5.0), any size.
 // The modem (FLIST, FREAD, FWRITE, FDEL), the menu's list and the web API share it, so every call takes a lock.
 #pragma once
 

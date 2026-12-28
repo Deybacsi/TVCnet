@@ -45,6 +45,18 @@ Tudnivalók:
 - Ha a feltöltés nem indul, tartsd nyomva a lapon a BOOT gombot, miközben bedugod az USB-t, és próbáld újra.
 - A PlatformIO csak a bootloadert, a partíciós táblát és a firmware-t írja újra, a mentett WiFi-beállítás megmarad.
 - **A v0.1.0 után egyszer USB-n kell feltölteni:** új a partíciós tábla (két 1,9 MB-os hely a weboldalról indított frissítéshez). A mentett hálózat a régi firmware-ből átjön.
+- **A v0.5.0-val nagyobb lett a fájltároló (128 KB helyett 512 KB), ehhez is egyszer USB-n kell feltölteni.** Ekkor a tároló kiürül, a fájlokat előtte érdemes letölteni a Programok fülről; a WiFi és a könyvjelzők megmaradnak. Aki csak a weboldalról frissít, annál minden működik, de a tároló 128 KB marad.
+
+A 4 MB flash felosztása (`esp32s3/partitions.csv`) végleges, a későbbi verziók nem változtatják:
+
+| Terület | Méret |
+|---|---|
+| két firmware-hely (a weboldalról indított frissítéshez) | 2 x 1728 KB |
+| fájltároló | 512 KB |
+| összeomlási napló (az ESP32 rendszere írja, ha a firmware leáll) | 64 KB |
+
+Ha a firmware nem fér el a helyén, a fordítás hibával megáll.
+
 - Indulás után a soros naplóban (115200 baud) megjelenik a `TVCnet ready` sor.
 - A napló utána minden kérést és választ mutat.
 
@@ -77,6 +89,7 @@ A TVC programok (`PING`, `GET`, `TERM`, és a `WIFI` sikertelen csatlakozás ut�
 - **Állapot:** WiFi (név, jelerősség, IP, csatorna), a jelerősség az utolsó 10 percben, és a modem számlálói: az utolsó kérés óta eltelt idő, a sebességmód, skew, kérések, ismétlések, rossz keretek, kereten kívüli byte-ok, a futó hálózati feladat (`LISTEN`-nél a port, és hogy vár-e, vagy melyik kliens kapcsolódott).
 - **WiFi:** legfeljebb 3 mentett hálózat (bekapcsoláskor a legerősebb elérhetőre csatlakozik; ha egyik sem látszik, sorban kipróbálja őket, a rejtett hálózatok miatt), keresés, új hálózat.
 - **Könyvjelzők:** rövid nevek hosszú címekhez, legfeljebb 16. Egy `GET` könyvjelzőt a `GET` parancs URL helyett is elfogad (a `GET` programban elég a nevét beírni), egy `TERM` könyvjelzőt az `OPEN` és az `ATD` `host:port` helyett (`ATDbbs`).
+- **Programok:** a TVCnet fájltárolója. A **Feltöltés** gombbal (vagy a fájlokat odahúzva) kerülnek be a `.CAS` programok; a hosszú neveket 8.3-asra rövidíti, a nem TVC programot tartalmazó `.CAS` fájlt visszautasítja. Letöltés, törlés, és hogy a `LOAD` a menüt vagy közvetlenül egy programot indítson (legfeljebb 23 KB-osat).
 - **Napló:** az utolsó 300 sor, másodpercenként frissül; **Szünet**, **Letöltés .txt**, **Törlés**.
 - **Rendszer:** firmware verzió, partíció, frissítés a GitHub kiadásokból, pontos idő NTP-ről időzónával, a visszajelző LED beállítása, újraindítás, a WiFi elfelejtése, gyári visszaállítás.
 
@@ -107,7 +120,7 @@ A lap RGB LED-je (WS2812B, GPIO21) az állapotot mutatja:
 | kék, lassan lüktet | beállító mód (a BOOT gomb 3 s-os nyomva tartása után is) |
 | lila, villog | firmware frissítés |
 
-A fényerő a Rendszer fülön állítható: ki, halvány (alapból), közepes, erős (0-255-ös skálán 6, 24, 80; kommunikáció alatt a zöld ennek háromszorosa: 18, 72, 240). A színsorrend a mi klónunkon GRB, az eredeti Waveshare lapon RGB. Ha a csatlakozott állapot pirosnak látszik, a `status_led.cpp`-ben a `kOrder` értékét kell átírni.
+A fényerő a Rendszer fülön állítható: ki, halvány (alapból), közepes, erős (0-255-ös skálán 6, 24, 80; kommunikáció alatt a zöld ennek háromszorosa: 18, 72, 240). A színsorrend is itt választható, mert laponként eltér: a klónokon GRB (ez az alap), az eredeti Waveshare lapon RGB. Ha a LED csatlakozva piros a zöld helyett, a másikat kell választani. A beállítás a modulban marad, a frissítés nem írja felül.
 
 ### Napló
 
@@ -123,14 +136,15 @@ Az `@t` mikroszekundum pontos; a sorok sorrendje nem mindig időrendi, ilyenkor 
 
 ### JSON API
 
-Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrlapként mennek (`application/x-www-form-urlencoded`), kivéve a fájl feltöltését. A fájltároló végpontjait (`/api/files`, `/api/file`) a weboldal még nem használja: a PCnet PC kliense (`pcnet --drive flash`) és például a `curl` éri el (`curl -T JATEK.CAS http://tvcnet.local/api/file/`). A tároló a saját fájljaidé: a beépített programok (PCnet, Terminál, Weboldal, BENCH) a firmware részei, itt nem látszanak. A tárolóban lévő `.CAS` programokat a `LOAD`-ra induló menü a beépítettek után felsorolja (legfeljebb 8-at); a 16 KB-nál nagyobbat a ROM `LOAD`-ja tölti be.
+Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrlapként mennek (`application/x-www-form-urlencoded`), kivéve a fájl feltöltését. A fájltárolót a Programok fül, a PCnet PC kliense (`pcnet --drive flash`) és például a `curl` is ezeken éri el (`curl -T JATEK.CAS http://tvcnet.local/api/file/`).
 
 | Kérés | Hatás |
 |---|---|
-| `GET /api/id` | azonosító, PC-s programoknak: `{"device":"TVCnet","protocol":4,"firmware":"vX.Y.Z","listen":6464}`; a `device` mindig `TVCnet` |
+| `GET /api/id` | azonosító, PC-s programoknak: `{"device":"TVCnet","protocol":5,"firmware":"vX.Y.Z","listen":6464}`; a `device` mindig `TVCnet` |
 | `GET /api/files` | a flash fájltárolója: `{"ok":1,"total":N,"free":N,"files":[{"n":"NÉV.CAS","s":méret},...]}`; `ok` 0: nincs fájlrendszer |
 | `GET /api/file?name=NÉV` | egy fájl letöltése (404: nincs ilyen) |
 | `PUT /api/file/NÉV` | feltöltés (a v0.4.1-től): a törzs a fájl byte-jai (nem űrlap); egy létezőt felülír. Akkor is megy, ha a TVC közben a TVCnet-tel beszél: a firmware a válaszok közötti szünetekben ír. 400: a név nem 8.3-as; 409: a TVC éppen magnóként tölt be, később újra; 413: nem fér el |
+| `POST /api/load` `f` | mit indítson a `LOAD`: egy fájl neve, vagy üres: a menü (400: nincs ilyen, vagy 23 KB-nál nagyobb) |
 | `POST /api/file/delete` `name` | fájl törlése (404: nincs ilyen; 409: mint fent) |
 | `GET /api/status` | minden állapot egy JSON-ban (WiFi, keresés eredménye, modem, idő, könyvjelzők) |
 | `GET /api/log`, `GET /log.txt` | a napló (`/log.txt?dl=1`: letöltésként) |
@@ -140,7 +154,7 @@ Az oldal ezeket használja; `curl`-lel is hívhatók. A `POST` paraméterei űrl
 | `POST /api/bookmark` `name`, `kind` (`GET` / `TERM`), `target` | könyvjelző mentése (azonos névvel felülírja) |
 | `POST /api/bookmark/delete` `name` | könyvjelző törlése |
 | `POST /api/tz` `tz` | időzóna |
-| `POST /api/led` `b` (0-3), `a` (0 / 1) | LED fényerő, kommunikáció jelzése |
+| `POST /api/led` `b` (0-3), `a` (0 / 1), `o` (0: GRB, 1: RGB; elhagyva nem változik) | LED fényerő, kommunikáció jelzése, színsorrend |
 | `POST /api/log/clear`, `/api/reboot`, `/api/forget-all`, `/api/factory` | napló törlése, újraindítás, minden hálózat törlése, gyári visszaállítás |
 
 A TVCnet mDNS-ben `_tvcnet._tcp` szolgáltatásként is hirdeti magát (a 80-as porton, TXT: `protocol`, `listen`), így a PC-s programok a hálózaton keresve is megtalálják.

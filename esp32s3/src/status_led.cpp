@@ -9,7 +9,6 @@
 namespace {
 
 constexpr std::uint8_t kPin = 21;
-constexpr rgb_led_color_order_t kOrder = LED_COLOR_ORDER_GRB;  // our clone; the original Waveshare board is RGB
 constexpr std::uint8_t kBase[StatusLed::kLevels] = {0, 6, 24, 80};
 constexpr std::uint8_t kBoost[StatusLed::kLevels] = {0, 18, 72, 240};  // green while the tape port is busy
 constexpr std::uint32_t kTickMs = 20;
@@ -29,18 +28,21 @@ void StatusLed::begin() {
     if (prefs.begin(kPrefs, true)) {
         level_ = std::min<std::uint8_t>(prefs.getUChar("ledb", 1), kLevels - 1);
         activity_ = prefs.getBool("leda", true);
+        rgb_ = prefs.getBool("ledo", false);
         prefs.end();
     }
     xTaskCreatePinnedToCore(task_entry, "tvcnet-led", 3072, this, 1, nullptr, 0);
 }
 
-void StatusLed::set(std::uint8_t level, bool activity) {
+void StatusLed::set(std::uint8_t level, bool activity, bool rgb) {
     level_ = std::min<std::uint8_t>(level, kLevels - 1);
     activity_ = activity;
+    rgb_ = rgb;
     Preferences prefs;
     if (prefs.begin(kPrefs, false)) {
         prefs.putUChar("ledb", level_);
         prefs.putBool("leda", activity_);
+        prefs.putBool("ledo", rgb_);
         prefs.end();
     }
 }
@@ -48,10 +50,11 @@ void StatusLed::set(std::uint8_t level, bool activity) {
 void StatusLed::task_entry(void* self) { static_cast<StatusLed*>(self)->task(); }
 
 void StatusLed::show(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-    const std::uint32_t colour = static_cast<std::uint32_t>(r) << 16 | g << 8 | b;
+    const bool rgb = rgb_;
+    const std::uint32_t colour = static_cast<std::uint32_t>(rgb) << 24 | static_cast<std::uint32_t>(r) << 16 | g << 8 | b;
     if (colour != shown_) {
         shown_ = colour;
-        rgbLedWriteOrdered(kPin, kOrder, r, g, b);
+        rgbLedWriteOrdered(kPin, rgb ? LED_COLOR_ORDER_RGB : LED_COLOR_ORDER_GRB, r, g, b);
     }
 }
 

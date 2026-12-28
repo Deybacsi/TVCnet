@@ -7,9 +7,11 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 #include "tvcnet/codes.hpp"
 #include "tvcnet/hayes.hpp"
+#include "tvcnet/url.hpp"
 
 namespace st = tvcnet::status;
 
@@ -77,8 +79,10 @@ std::uint8_t EspNetwork::http_get(std::string_view url) {
             ++errors_;
             error_ = st::kErrHttp;
             http_status_ = 404;
+            info_ = {404, {}, url_};
             return st::kOk;
         }
+        info_ = {200, {}, url_};
         if (!data) {
             local_text_ = std::move(text);
             data = reinterpret_cast<const std::uint8_t*>(local_text_.data());
@@ -178,6 +182,7 @@ void EspNetwork::start_job(bool tcp) {
     finished_ = false;
     error_ = 0;
     http_status_ = 0;
+    info_ = {};
     length_ = -1;
     buffer_.clear();
     send_.clear();
@@ -254,6 +259,15 @@ std::uint8_t EspNetwork::job_state() const {
     return tcp_ && connected_ ? st::kOk : st::kBusy;
 }
 
+std::uint8_t EspNetwork::http_info(tvcnet::HttpInfo& out) const {
+    Lock lock(mutex_);
+    if (info_.status == 0) {
+        return job_ && !tcp_ && !error_ ? st::kBusy : st::kNone;
+    }
+    out = info_;
+    return st::kOk;
+}
+
 std::int64_t EspNetwork::content_length() const {
     Lock lock(mutex_);
     return length_;
@@ -300,45 +314,70 @@ void EspNetwork::task() {
     }
 }
 
-void EspNetwork::run_job(std::uint32_t id, const std::string& url) {
-    const bool tls = url.rfind("https://", 0) == 0;
+void EspNetwork::run_job(std::uint32_t id, const std::string& first_url) {
+    std::string url = first_url;
     std::unique_ptr<NetworkClient> client;
-    if (tls) {
-        auto secure = std::make_unique<NetworkClientSecure>();
-        secure->setInsecure();  // ⚑ no certificate check yet
-        client = std::move(secure);
-    } else {
-        client = std::make_unique<NetworkClient>();
-    }
-    HTTPClient http;
-    http.useHTTP10(true);  // no chunked transfer: the stream is the body
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.setTimeout(15000);
-    if (!http.begin(*client, url.c_str())) {
-        fail(id, st::kErrParam);
-        return;
-    }
-    const int code = http.GET();
-    if (code < 0) {
-        fail(id, code == HTTPC_ERROR_READ_TIMEOUT ? st::kErrLost : st::kErrConnect);
-        http.end();
-        return;
-    }
-    if (code >= 400) {
-        fail(id, st::kErrHttp, static_cast<std::uint16_t>(code));
-        http.end();
-        return;
+    std::optional<HTTPClient> http;  // destroyed before the client it uses
+    int code = 0;
+    // HTTPClient itself does not follow a redirect between http and https, and does not tell the final URL
+    for (int redirects = 0;; ++redirects) {
+        http.reset();
+        if (url.rfind("https://", 0) == 0) {
+            auto secure = std::make_unique<NetworkClientSecure>();
+            secure->setInsecure();  // ⚑ no certificate check yet
+            client = std::move(secure);
+        } else {
+            client = std::make_unique<NetworkClient>();
+        }
+        http.emplace();
+        http->useHTTP10(true);  // no chunked transfer: the stream is the body
+        http->setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+        http->setTimeout(15000);
+        const char* wanted[] = {"Content-Type"};
+        http->collectHeaders(wanted, 1);
+        if (!http->begin(*client, url.c_str())) {
+            fail(id, st::kErrParam);
+            return;
+        }
+        code = http->GET();
+        if (code < 0) {
+            fail(id, code == HTTPC_ERROR_READ_TIMEOUT ? st::kErrLost : st::kErrConnect);
+            http->end();
+            return;
+        }
+        if (!tvcnet::is_redirect(code) || redirects == tvcnet::kMaxRedirects) {
+            break;
+        }
+        std::string next = tvcnet::resolve_url(url, http->getLocation().c_str());
+        if (next.empty()) {
+            break;
+        }
+        http->end();
+        {
+            Lock lock(mutex_);
+            if (!current(id)) {
+                return;
+            }
+        }
+        url = std::move(next);
     }
     {
         Lock lock(mutex_);
         if (!current(id)) {
-            http.end();
+            http->end();
             return;
         }
-        length_ = http.getSize();
+        info_ = {static_cast<std::uint16_t>(code), http->header("Content-Type").c_str(), url};
+        length_ = http->getSize();
     }
-    NetworkClient* stream = http.getStreamPtr();
-    std::int64_t left = http.getSize();
+    // a redirect that could not be followed has no content of its own
+    if (code >= 300) {
+        fail(id, st::kErrHttp, static_cast<std::uint16_t>(code));
+        http->end();
+        return;
+    }
+    NetworkClient* stream = http->getStreamPtr();
+    std::int64_t left = http->getSize();
     std::uint8_t chunk[512];
     std::uint32_t idle_ms = 0;
     while (left != 0) {
@@ -346,7 +385,7 @@ void EspNetwork::run_job(std::uint32_t id, const std::string& url) {
         {
             Lock lock(mutex_);
             if (!current(id)) {
-                http.end();
+                http->end();
                 return;
             }
             room = kBuffer - buffer_.size();
@@ -358,7 +397,7 @@ void EspNetwork::run_job(std::uint32_t id, const std::string& url) {
             }
             if (available <= 0 && (idle_ms += 10) > 15000) {
                 fail(id, st::kErrLost);
-                http.end();
+                http->end();
                 return;
             }
             vTaskDelay(pdMS_TO_TICKS(10));
@@ -381,7 +420,7 @@ void EspNetwork::run_job(std::uint32_t id, const std::string& url) {
             buffer_.insert(buffer_.end(), chunk, chunk + got);
         }
     }
-    http.end();
+    http->end();
     if (left > 0) {
         fail(id, st::kErrLost);
         return;

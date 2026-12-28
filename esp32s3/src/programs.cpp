@@ -5,7 +5,8 @@
 
 #include "flash_files.hpp"
 
-#include <cctype>
+#include <algorithm>
+#include <cstdio>
 
 #ifndef TVCNET_VERSION
 #define TVCNET_VERSION "unknown"
@@ -16,10 +17,6 @@
     extern const std::uint8_t name##_end[] asm("_binary_programs_" #name "_CAS_end");
 TVCNET_EMBED(BOOT)
 TVCNET_EMBED(MENU)
-TVCNET_EMBED(PCNET)
-TVCNET_EMBED(TERM)
-TVCNET_EMBED(GET)
-TVCNET_EMBED(BENCH)
 #undef TVCNET_EMBED
 
 namespace {
@@ -27,28 +24,10 @@ namespace {
 constexpr const char* kPrefs = "tvcnet";
 constexpr const char* kTargetKey = "load";
 
-// The menu shows titles up to 25 and descriptions up to 29 characters
-const BuiltinProgram kBoot = {"BOOT.CAS", "Boot", "Betöltő", BOOT_start, BOOT_end};
-const BuiltinProgram kMenu = {"MENU.CAS", "Menü", "A TVCnet programjai", MENU_start, MENU_end};
-const BuiltinProgram kList[] = {
-    {"PCNET.CAS", "PCnet", "Fájlkezelő: PC és SD, USB", PCNET_start, PCNET_end},
-    {"TERM.CAS", "Terminál", "Hayes modem: BBS, telnet", TERM_start, TERM_end},
-    {"GET.CAS", "Weboldal", "URL vagy könyvjelző szövege", GET_start, GET_end},
-    {"BENCH.CAS", "BENCH", "Vonalmérés (BASIC)", BENCH_start, BENCH_end},
-};
-constexpr std::size_t kCount = sizeof kList / sizeof kList[0];
+const BuiltinProgram kBoot = {BOOT_start, BOOT_end};
+const BuiltinProgram kMenu = {MENU_start, MENU_end};
 
-bool same(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::toupper(static_cast<unsigned char>(a[i])) != std::toupper(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
+bool is_cas(const std::string& name) { return name.size() > 4 && name.compare(name.size() - 4, 4, ".CAS") == 0; }
 
 // UTF-8 to the TVC's codes: the Hungarian letters are at 80h-88h and 90h-98h; any other non-ASCII character is '?'
 std::string tvc_text(std::string_view utf8) {
@@ -84,9 +63,9 @@ void Programs::begin(FlashFiles* files) {
     files_ = files;
     Preferences prefs;
     if (prefs.begin(kPrefs, true)) {
-        const String file = prefs.getString(kTargetKey, "");
+        std::lock_guard<std::mutex> lock(mutex_);
+        target_ = prefs.getString(kTargetKey, "").c_str();
         prefs.end();
-        set_load_target(file.c_str());
     }
 }
 
@@ -94,40 +73,34 @@ const BuiltinProgram& Programs::boot() const { return kBoot; }
 
 const BuiltinProgram& Programs::menu() const { return kMenu; }
 
-std::size_t Programs::count() const { return kCount; }
-
-const BuiltinProgram& Programs::at(std::size_t i) const { return kList[i]; }
-
-const BuiltinProgram* Programs::find(std::string_view file) const {
-    for (const BuiltinProgram& p : kList) {
-        if (same(file, p.file)) {
-            return &p;
-        }
+bool Programs::can_be_target(const std::string& file) const {
+    if (!files_ || !tvcnet::valid_file_name(file) || !is_cas(file)) {
+        return false;
     }
-    return same(file, kMenu.file) ? &kMenu : nullptr;
+    const std::int64_t size = files_->size(file);
+    return size > 0 && size <= static_cast<std::int64_t>(kMaxTarget);
 }
 
-const BuiltinProgram& Programs::load_target() const {
-    const int i = target_.load();
-    return i >= 0 && static_cast<std::size_t>(i) < kCount ? kList[i] : kMenu;
+std::string Programs::load_target() const {
+    std::string file;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        file = target_;
+    }
+    return can_be_target(file) ? file : std::string();
 }
 
 bool Programs::set_load_target(std::string_view file) {
-    int index = -1;
-    if (!file.empty()) {
-        for (std::size_t i = 0; i < kCount; ++i) {
-            if (same(file, kList[i].file)) {
-                index = static_cast<int>(i);
-            }
-        }
-        if (index < 0) {
-            return false;
-        }
+    const std::string name = tvcnet::upper_file_name(file);
+    if (!name.empty() && !can_be_target(name)) {
+        return false;
     }
-    if (index != target_.exchange(index)) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (name != target_) {
+        target_ = name;
         Preferences prefs;
         if (prefs.begin(kPrefs, false)) {
-            prefs.putString(kTargetKey, index < 0 ? "" : kList[index].file);
+            prefs.putString(kTargetKey, name.c_str());
             prefs.end();
         }
     }
@@ -141,28 +114,26 @@ std::string Programs::list_text(const MenuStatus& status) const {
             c = '?';
         }
     }
-    std::string out = "TVCnet;" TVCNET_VERSION ";" + ssid + ';';
+    std::string version = TVCNET_VERSION;
+    version.resize(std::min<std::size_t>(version.size(), 24));
+    std::string out = "TVCnet;" + version + ";" + ssid + ';';
     if (!ssid.empty()) {
         out += std::to_string(status.rssi);
     }
-    out += ';' + status.time + '\n';
-    for (const BuiltinProgram& p : kList) {
-        out += p.file;
-        out += ';' + std::to_string(p.size()) + ';' + p.title + ';' + p.about + '\n';
-    }
-    // The user's programs on the flash: the name without .CAS as the title
+    out = tvc_text(out + ';' + status.time + '\n');
+    std::size_t listed = 0;
     if (files_) {
-        std::size_t shown = 0;
         for (const tvcnet::Files::Entry& e : files_->list()) {
-            const std::size_t dot = e.name.size() >= 4 ? e.name.size() - 4 : 0;
-            if (shown == kMaxFlashPrograms || e.name.compare(dot, std::string::npos, ".CAS") != 0 || find(e.name)) {
+            if (!is_cas(e.name) || e.size > kMaxCas || listed == kMaxListed) {
                 continue;
             }
-            out += e.name + ';' + std::to_string(e.size) + ';' + e.name.substr(0, dot) + ";Saját program (flash)\n";
-            ++shown;
+            char line[24];
+            std::snprintf(line, sizeof line, "%-12s;%05u\n", e.name.c_str(), static_cast<unsigned>(e.size));
+            out += line;
+            ++listed;
         }
     }
-    return tvc_text(out);
+    return out;
 }
 
 bool Programs::local(std::string_view path, const MenuStatus& status, const std::uint8_t*& data, std::size_t& size,
@@ -175,32 +146,28 @@ bool Programs::local(std::string_view path, const MenuStatus& status, const std:
     }
     if (path == "/bootinfo") {
         // For BOOT.CAS's screen: M (the menu comes) or P (a program), the title line, then what it loads
-        const BuiltinProgram& p = load_target();
+        const std::string target = load_target();
         const std::string version = TVCNET_VERSION;
         constexpr std::size_t kWidth = 31;
         std::string title = " TVCnet";
         title.append(title.size() + version.size() < kWidth ? kWidth - title.size() - version.size() : 1, ' ');
-        text = std::string(&p == &kMenu ? "M" : "P") + title + version + "\n " +
-               tvc_text(std::string(p.title) + " betöltése");
+        const std::string name = target.empty() ? "Menü" : target.substr(0, target.size() - 4);
+        text = std::string(target.empty() ? "M" : "P") + title + version + "\n " + tvc_text(name + " betöltése");
         return true;
     }
     if (path == "/boot") {
-        const BuiltinProgram& p = load_target();
-        data = p.start;
-        size = p.size();
+        const std::string target = load_target();
+        if (!target.empty() && files_->read_all(target, kMaxTarget, text)) {
+            return true;
+        }
+        data = kMenu.start;
+        size = kMenu.size();
         return true;
     }
     constexpr std::string_view kCas = "/cas/";
     if (path.substr(0, kCas.size()) == kCas) {
         const std::string_view name = path.substr(kCas.size());
-        if (const BuiltinProgram* p = find(name)) {
-            data = p->start;
-            size = p->size();
-            return true;
-        }
-        if (files_ && tvcnet::valid_file_name(name) && files_->read_all(name, kMaxFlashCas, text)) {
-            return true;
-        }
+        return files_ && tvcnet::valid_file_name(name) && files_->read_all(name, kMaxCas, text);
     }
     return false;
 }

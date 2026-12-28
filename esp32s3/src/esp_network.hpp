@@ -48,6 +48,7 @@ public:
     std::uint8_t tcp_send(const std::uint8_t* data, std::size_t size) override;
     std::uint8_t next(std::vector<std::uint8_t>& out, std::size_t max, std::uint16_t& detail) override;
     std::uint8_t job_state() const override;
+    std::uint8_t http_info(tvcnet::HttpInfo& out) const override;
     std::int64_t content_length() const override;
     void close() override;
 
@@ -80,6 +81,7 @@ private:
     bool finished_ = false;
     std::uint8_t error_ = 0;
     std::uint16_t http_status_ = 0;
+    tvcnet::HttpInfo info_;  // status 0: no answer yet, or no GET; kept after the job
     std::int64_t length_ = -1;
     std::string url_;
     std::string host_;

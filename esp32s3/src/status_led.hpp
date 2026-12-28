@@ -25,7 +25,9 @@ public:
 
     std::uint8_t level() const { return level_; }
     bool activity() const { return activity_; }
-    void set(std::uint8_t level, bool activity);
+    // Colour order: false = GRB (the clones), true = RGB (the original Waveshare board)
+    bool rgb() const { return rgb_; }
+    void set(std::uint8_t level, bool activity, bool rgb);
 
 private:
     static void task_entry(void* self);
@@ -39,5 +41,6 @@ private:
     const std::atomic<std::uint64_t>& last_activity_us_;
     std::atomic<std::uint8_t> level_{1};
     std::atomic<bool> activity_{true};
-    std::uint32_t shown_ = 0xFFFFFFFF;  // the colour last written, 0x00RRGGBB
+    std::atomic<bool> rgb_{false};
+    std::uint32_t shown_ = 0xFFFFFFFF;  // the colour last written, 0x00RRGGBB, bit 24: RGB order
 };

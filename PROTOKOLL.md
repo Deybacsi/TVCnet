@@ -130,13 +130,14 @@ A TVC teendője:
 
 | Kód | Parancs | DATA | Válasz |
 |---|---|---|---|
-| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (04h; a 03h-s firmware-ben nincs fájltároló, a 02h-sban `LISTEN` sem) |
+| 01h | `PING` | - | `OK` + 1 byte: protokoll verzió (05h; a 04h-s firmware-ben nincs `INFO`, a 03h-sban fájltároló, a 02h-sban `LISTEN` sem) |
 | 02h | `ECHO` | bármi | `OK` + ugyanaz (teszteléshez) |
 | 03h | `STATUS` | - | `OK` + 10 byte (lásd lent) |
 | 04h | `WIFI` | `SSID,jelszó` | `OK` / hiba |
 | 10h | `GET` | URL (`http://` vagy `https://`), vagy egy könyvjelző neve | `OK` (elindítva) / hiba |
 | 11h | `NEXT` | - vagy 1 byte: legfeljebb ennyi adatot kér | `BUSY` / `DATA` / `END` / `NONE` / hiba |
 | 12h | `CLOSE` | - | `OK` |
+| 13h | `INFO` | - | `OK` + mit mondott a szerver az utolsó `GET`-re (lásd lent) / `BUSY` / `NONE` |
 | 20h | `OPEN` | `host:port`, vagy egy könyvjelző neve | `OK` (elindítva) / hiba |
 | 21h | `SEND` | adat | `OK` / `NONE` / `BUSY` / hiba |
 | 22h | `LISTEN` | - vagy a port (2 byte, alsó byte először) | `OK` (vár egy kliensre) / hiba |
@@ -185,6 +186,18 @@ A `GET` csak elindítja a letöltést, és azonnal `OK`-t (vagy hibát) ad. A ta
 - A TVCnet a hálózatról csak annyit olvas, amennyit a TVC elvisz, így a tartalom akármilyen nagy lehet.
 - HTTPS-nél a titkosítást a TVCnet intézi, a TVC a sima tartalmat kapja. A tanúsítványt egyelőre nem ellenőrzi.
 - A `CLOSE` félbeszakítja a letöltést.
+- Az átirányításokat (301, 302, 303, 307, 308) a TVCnet követi, legfeljebb 5-öt egymás után, `http://` és `https://` között is. Ha több van, vagy a cél nem `http(s)://` cím, a `NEXT` válasza 45h, a státuszkód az utolsó átirányításé.
+
+Az `INFO` (05h protokoll verziótól) megmondja, honnan és milyen típusú tartalom jött. A letöltés közben és utána is kérdezhető, a következő `GET`, `OPEN` vagy `LISTEN`-ig. `BUSY`, amíg a szerver nem válaszolt; `NONE`, ha nem volt `GET`, vagy nem jött rá HTTP válasz. Az `OK` adata:
+
+| Byte | Tartalom |
+|---|---|
+| 0-1 | a HTTP státuszkód, alsó byte először |
+| 2 | a típus hossza (n), 0: a szerver nem adott |
+| 3 ... 2+n | a `Content-Type`, kisbetűvel, a `;` utáni rész nélkül (pl. `text/html`), legfeljebb 40 karakter |
+| utána | a végső cím, átirányítások után; üres, ha nem fér el a 255 byte-ban |
+
+Egy böngésző ebből tudja, hogy a relatív linkeket melyik címhez kell számolni, és hogy a tartalom megjeleníthető-e. Az első `DATA` válasz után érdemes kérdezni, így egy nem kellő oldal letöltése még az elején megszakítható.
 
 ### TCP kapcsolat: `OPEN`, `SEND`, `NEXT`, `CLOSE`
 
@@ -212,7 +225,7 @@ A `LISTEN`-nel fordítva megy: nem a TVC kapcsolódik, hanem a TVCnet vár egy b
 
 ### Fájltároló: `FLIST`, `FREAD`, `FWRITE`, `FDEL`
 
-A TVCnet flash-én egy kis fájltároló van (LittleFS a `spiffs` partíción, a `min_spiffs.csv`-vel 128 KB, ebből kb. 100 KB használható). A 04h protokoll verziótól. Egy mappa, könyvtárak nélkül, 8.3-as nevekkel (1-8 karakter, pont, 1-3 karakter; betű, szám és `! # $ % & ' ( ) - @ ^ _ ` { } ~`); a TVCnet a nevet nagybetűsen tárolja, a kérésben a kis- és nagybetű mindegy. A `.CAS` fájlokat a menü a beépített programok után felsorolja és elindítja ([TVC programok](#tvc-programok)). A PC a weboldal API-ján éri el ugyanezt ([FIRMWARE.md](FIRMWARE.md#json-api)).
+A TVCnet flash-én egy kis fájltároló van (LittleFS a `spiffs` partíción: 512 KB; a v0.5.0 előtt USB-n feltöltött modulokon 128 KB, amíg USB-n nem frissülnek). A 04h protokoll verziótól. Egy mappa, könyvtárak nélkül, 8.3-as nevekkel (1-8 karakter, pont, 1-3 karakter; betű, szám és `! # $ % & ' ( ) - @ ^ _ ` { } ~`); a TVCnet a nevet nagybetűsen tárolja, a kérésben a kis- és nagybetű mindegy. A `.CAS` fájlokat a menü felsorolja és elindítja ([TVC programok](#tvc-programok)). A PC a weboldal Programok fülén és az API-n éri el ugyanezt ([FIRMWARE.md](FIRMWARE.md#json-api)).
 
 - A számok (hely, méret) 4 byte-on, alsó byte először.
 - `FLIST`: a válasz a fájlok száma (legfeljebb 255), a szabad hely byte-ban, aztán a megadott sorszámtól annyi bejegyzés, amennyi belefér (legfeljebb 14), név szerint rendezve. Egy bejegyzés 17 byte, mint a NanoSD-é: a név 12 byte-on szóközzel kiegészítve, a típus (1: fájl), a méret (4).

@@ -75,6 +75,10 @@ td.url{overflow-wrap:anywhere}
 .log{background:var(--panel);padding:10px 12px;height:min(60vh,520px);overflow:auto;margin:10px 0 0;white-space:pre-wrap;word-break:break-all;font-size:13px;line-height:1.55}
 .log .in{color:var(--acc)}.log .er{color:var(--bad)}
 .confirm{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
+.num{text-align:right}td.num{white-space:nowrap}
+.drop{border:1px dashed color-mix(in srgb,var(--ink) 35%,var(--bg));border-radius:3px;padding:14px;margin-bottom:12px}
+.drop.over{background:var(--panel);border-color:var(--ink)}
+.ups{margin-top:12px}
 .err{color:var(--bad);font-size:14px;margin:8px 0 0}
 .chk{display:flex;gap:10px;align-items:center;margin:14px 0 0;color:var(--ink);font-size:15px;cursor:pointer}
 .chk input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--ink)}
@@ -153,9 +157,20 @@ td.url{overflow-wrap:anywhere}
 </section>
 
 <section id="programok" hidden>
-<h2>Mit töltsön be a LOAD</h2>
-<p class="note" style="margin:0 0 10px">A TVC-n a <span class="v">LOAD</span> ezt indítja el: a TVCnet magnóként egy kis betöltőt ad (kb. 6 s), az pedig a gyors vonalon hozza le a programot. A menüből a többi program is elindítható.</p>
-<ul class="list" id="prog"></ul>
+<h2>Programok a TVCnet-ben</h2>
+<div class="drop" id="drop">
+<div class="row"><button class="pri" id="up-btn" type="button">Feltöltés</button><span class="tag">vagy húzd ide a <span class="v">.CAS</span> fájlokat</span></div>
+<input type="file" id="up-in" multiple hidden>
+<ul class="list ups" id="ups" hidden></ul>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Név</th><th class="num">Méret</th><th></th></tr></thead>
+<tbody id="files"></tbody>
+</table></div>
+<p class="note" id="fs-st"></p>
+<h2>Mit indítson a LOAD</h2>
+<label for="load-t" class="note" style="margin:0 0 6px">A TVC-n a <span class="v">LOAD</span> kb. 6 másodperc alatt a menüt hozza be, onnan minden program elindítható. Választhatsz helyette egy programot is.</label>
+<select id="load-t"></select>
 <p class="note">A TVCnet a jobb oldali magnó aljzatban legyen, a gép hátulját nézve. NanoSD kártyával a <span class="v">LOAD</span> előtt: <span class="v">POKE 2821,5:POKE 2829,5</span></p>
 </section>
 
@@ -190,6 +205,9 @@ td.url{overflow-wrap:anywhere}
 <label for="led-b">Fényerő</label>
 <select id="led-b"><option value="0">Ki</option><option value="1">Halvány</option><option value="2">Közepes</option><option value="3">Erős</option></select>
 <label class="chk"><input type="checkbox" id="led-a">Kommunikáció jelzése (erősebb zöld)</label>
+<label for="led-o">Színsorrend</label>
+<select id="led-o"><option value="0">GRB (klónok)</option><option value="1">RGB (eredeti Waveshare)</option></select>
+<p class="note">Ha a LED csatlakozva piros a zöld helyett, válts a másikra.</p>
 <ul class="leg">
 <li><i style="background:#2bb24c"></i>zöld: csatlakozva, erősebben: kommunikáció</li>
 <li><i style="background:#f0a800"></i>sárga, villog: csatlakozni próbál</li>
@@ -301,14 +319,61 @@ else r.text().then(t=>{$('bm-err').textContent=t;$('bm-err').hidden=false;});
 });
 };
 
+let fs=null;
+const kb=s=>(s/1024).toFixed(1).replace('.',',')+' KB';
+const cas=n=>/\.CAS$/.test(n);
 function progs(){
-const p=d.prog,kb=s=>(s/1024).toFixed(1).replace('.',',')+' KB';
-const item=(f,n,dsc,s)=>'<li class="pick'+(p.load===f?' sel':'')+'" data-f="'+esc(f)+'" tabindex="0"><span aria-hidden="true">'+(p.load===f?'●':'○')+'</span><span class="grow"><b>'+esc(n)+'</b> <span class="tag">'+esc(dsc)+'</span></span><span class="tag">'+kb(s)+'</span></li>';
-setHTML('prog',item('','Menü','a TVCnet programjai, innen választható',p.menu)+p.l.map(x=>item(x.f,x.n,x.d,x.s)).join(''));
+if(!d||!fs)return;
+const p=d.prog,l=fs.files;
+setHTML('files',l.map(f=>'<tr><td class="v">'+esc(f.n)+(cas(f.n)?f.s>p.cas?' <span class="tag">túl nagy a menühöz</span>':'':' <span class="tag">adat</span>')+'</td><td class="num v">'+kb(f.s)+'</td><td style="text-align:right;white-space:nowrap"><a class="btn x" href="/api/file?name='+encodeURIComponent(f.n)+'">Letöltés</a><button class="x" data-rm="'+esc(f.n)+'">Törlés</button></td></tr>').join('')||'<tr><td colspan="3" class="tag">'+(fs.ok?'Még nincs program. Tölts fel egyet, és a TVC-n a menüben ott lesz.':'A fájltároló nem elérhető.')+'</td></tr>');
+const n=l.filter(f=>cas(f.n)).length;
+$('fs-st').textContent=fs.ok?'Szabad: '+Math.floor(fs.free/1024)+' / '+Math.floor(fs.total/1024)+' KB.'+(n>p.list?' A menü az első '+p.list+' programot mutatja.':''):'';
+const o='<option value="">Menü</option>'+l.filter(f=>cas(f.n)).map(f=>'<option value="'+esc(f.n)+'"'+(f.s>p.max?' disabled':'')+'>'+esc(f.n)+(f.s>p.max?' (túl nagy, csak a menüből)':'')+'</option>').join('');
+const sel=$('load-t');
+if(document.activeElement!==sel){if(keep.load!==o){keep.load=o;sel.innerHTML=o;}sel.value=p.load;}
 }
-const pickProg=li=>{if(li)post('/api/load',{f:li.dataset.f}).then(poll);};
-$('prog').onclick=e=>pickProg(e.target.closest('li[data-f]'));
-$('prog').onkeydown=e=>{if(e.key==='Enter')pickProg(e.target.closest('li[data-f]'));};
+const files=()=>fetch('/api/files').then(r=>r.json()).then(j=>{fs=j;progs();}).catch(()=>{});
+$('load-t').onchange=()=>post('/api/load',{f:$('load-t').value}).then(()=>{$('load-t').blur();poll();});
+$('files').onclick=e=>{
+const t=e.target,n=t.dataset.rm;
+if(n!==undefined){keep.files='';t.parentNode.innerHTML='<span class="confirm"><button class="danger" data-yes="'+esc(n)+'">Törlöm</button><button data-no="1">Mégse</button></span>';}
+else if(t.dataset.yes!==undefined)post('/api/file/delete',{name:t.dataset.yes}).then(r=>{if(!r.ok)r.text().then(x=>say(t.dataset.yes,x,1));files();poll();});
+else if(t.dataset.no)progs();
+};
+
+// 8.3-as név, mint a PCnet-ben: ékezet nélkül, nagybetűvel; ütközésnél az eredeti fájl felülíródik
+const short=n=>{
+const u=n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s/g,''),i=u.lastIndexOf('.');
+const c=x=>x.replace(/[^A-Z0-9!#$%&'()@^_`{}~-]/g,'_');
+return (c((i>0?u.slice(0,i):u).replace(/\./g,'')).slice(0,8)||'PROGRAM')+'.'+(i>0&&c(u.slice(i+1)).slice(0,3)||'BIN');
+};
+const ups=new Map();
+const say=(n,t,bad)=>{ups.set(n,[t,bad]);$('ups').hidden=false;$('ups').innerHTML=[...ups].map(([k,v])=>'<li><span class="v">'+esc(k)+'</span><span class="grow" style="white-space:normal'+(v[1]?';color:var(--bad)':'')+'">'+esc(v[0])+'</span></li>').join('');};
+const isProg=b=>b.length>144&&b[0]===17&&b[128]===0&&b[129]===1;
+const send=(n,b)=>new Promise(done=>{
+const x=new XMLHttpRequest();
+x.open('PUT','/api/file/'+encodeURIComponent(n));x.setRequestHeader('Content-Type','application/octet-stream');
+x.upload.onprogress=e=>say(n,e.loaded<e.total?Math.round(100*e.loaded/e.total)+' %':'írás…');
+x.onload=()=>{say(n,x.status<300?'kész, '+kb(b.length):x.responseText||'Hiba: '+x.status,x.status>=300);done();};
+x.onerror=()=>{say(n,'Megszakadt a kapcsolat.',1);done();};
+x.send(b);
+});
+async function upload(list){
+ups.clear();$('up-btn').disabled=true;
+for(const f of list){
+const n=short(f.name),b=new Uint8Array(await f.arrayBuffer());
+if(cas(n)&&!isProg(b)){say(n,'Ez nem TVC program (CAS fájl).',1);continue;}
+if(fs&&fs.files.some(x=>x.n===n)&&!confirm(n+' már van a TVCnet-ben. Felülírod?')){say(n,'kihagyva');continue;}
+say(n,'0 %');await send(n,b);await files();
+}
+$('up-btn').disabled=false;$('up-in').value='';poll();
+}
+$('up-btn').onclick=()=>$('up-in').click();
+$('up-in').onchange=()=>upload([...$('up-in').files]);
+const drop=$('drop');
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(!$('up-btn').disabled)upload([...e.dataTransfer.files]);};
 
 const logEl=$('log');
 function loadLog(){
@@ -330,6 +395,7 @@ const opts=d.tzs.map(z=>'<option'+(z===d.tz?' selected':'')+'>'+esc(z)+'</option
 if(keep.tz!==opts&&document.activeElement!==$('tz')){keep.tz=opts;$('tz').innerHTML=opts;}
 if(document.activeElement!==$('led-b'))$('led-b').value=d.led.b;
 $('led-a').checked=!!d.led.a;$('led-a').disabled=!d.led.b;
+if(document.activeElement!==$('led-o'))$('led-o').value=d.led.o;
 tick();
 }
 function ota(){
@@ -352,8 +418,8 @@ $('ota-go').onclick=()=>{
 const v=$('ota-v').value;
 if(v)post('/api/ota/update',{v}).then(r=>{if(r.ok)setTimeout(poll,300);else r.text().then(t=>{$('ota-st').style.color='var(--bad)';$('ota-st').textContent=t;});});
 };
-const ledSave=()=>post('/api/led',{b:$('led-b').value,a:$('led-a').checked?1:0}).then(poll);
-$('led-b').onchange=ledSave;$('led-a').onchange=ledSave;
+const ledSave=()=>post('/api/led',{b:$('led-b').value,a:$('led-a').checked?1:0,o:$('led-o').value}).then(poll);
+$('led-b').onchange=ledSave;$('led-a').onchange=ledSave;$('led-o').onchange=ledSave;
 $('tz').onchange=()=>post('/api/tz',{tz:$('tz').value}).then(poll);
 function tick(){
 if(!d||!d.time){$('clock').textContent='még nincs (internet kell)';return;}
@@ -395,6 +461,7 @@ tabs.forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+ok));
 document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==ok);
 if(ok==='allapot')draw();
 if(ok==='naplo')loadLog();
+if(ok==='programok')files();
 }
 addEventListener('hashchange',route);
 route();poll();

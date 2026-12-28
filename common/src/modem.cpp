@@ -2,6 +2,7 @@
 #include "tvcnet/modem.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <string_view>
 
@@ -17,6 +18,7 @@ constexpr std::uint64_t kWaveGapUs = 10000;        // WAVE: from the reply's end
 constexpr std::uint32_t kWaveUs = 30000;           // WAVE: the TVC waits 10 ms, then samples for 21 ms
 constexpr std::size_t kMaxRuns = 4096;
 constexpr int kMaxSkewUs = 40;
+constexpr std::size_t kMaxType = 40;               // INFO: the Content-Type
 
 std::uint16_t get_le16(const std::vector<std::uint8_t>& data, std::size_t at) {
     return static_cast<std::uint16_t>(data[at] | data[at + 1] << 8);
@@ -364,6 +366,27 @@ void Modem::execute(std::uint8_t code, const std::vector<std::uint8_t>& data, st
             net_->close();
         }
         return;
+    case cmd::kInfo: {
+        // Reply: the HTTP status (2), the Content-Type's length (1), the type in lower case without its parameters, the
+        // final URL (nothing if it does not fit)
+        HttpInfo info;
+        status = net_ ? net_->http_info(info) : status::kNone;
+        if (status != status::kOk) {
+            return;
+        }
+        std::string type = info.type.substr(0, info.type.find(';'));
+        type.erase(std::remove(type.begin(), type.end(), ' '), type.end());
+        type.resize(std::min(type.size(), kMaxType));
+        std::transform(type.begin(), type.end(), type.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        put_le(reply, info.status, 2);
+        reply.push_back(static_cast<std::uint8_t>(type.size()));
+        reply.insert(reply.end(), type.begin(), type.end());
+        if (reply.size() + info.url.size() <= kMaxData) {
+            reply.insert(reply.end(), info.url.begin(), info.url.end());
+        }
+        return;
+    }
     case cmd::kCalib:
     case cmd::kWave:
     case cmd::kRuns:

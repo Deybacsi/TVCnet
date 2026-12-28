@@ -84,8 +84,8 @@ void TapePlayer::start_block(std::uint64_t now_us) {
             file_ = queued_file_;
         } else {
             const BuiltinProgram& p = programs_.boot();
-            blocks_ = program_blocks(p.file, p.start, p.size(), false);
-            file_ = p.file;
+            blocks_ = program_blocks("BOOT.CAS", p.start, p.size(), false);
+            file_ = "BOOT.CAS";
         }
         queued_.clear();
         if (blocks_.empty()) {
